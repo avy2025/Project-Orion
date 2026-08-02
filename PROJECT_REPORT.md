@@ -1,91 +1,110 @@
-# Project Orion – Company Intelligence Page: Build Report
+# Project Orion – Research Center Page: Build Report
 
-**Date:** August 2, 2026  
-**Artifact:** `artifacts/figma-design` · Route: `/intelligence`  
-**Stack:** React 18 + Wouter + TanStack Query + Tailwind v3 + shadcn/ui + Recharts + Lucide React
+**Date:** August 2, 2026
+**Artifact:** `artifacts/figma-design` · Route: `/research`
+**Stack:** React 18 + Wouter + Tailwind v3 + shadcn/ui + Lucide React
+
+---
+
+## Figma Inspection Results
+
+Inspected Figma file `ThnrCtOzx5LeFnx6ZSIzFA`. Frames `437:190` ("Desktop - 7") and `437:240` ("Desktop - 6.") are abstract blue-gradient portfolio backgrounds, unrelated to Project Orion. No dedicated Research Center frame exists in the Figma file. The page was built from the established design system extracted during previous sessions (design tokens, card patterns, sidebar/header components from node `742:4076`).
 
 ---
 
 ## What Was Built
 
-### New Files Created
+### New File
 
 | File | Purpose |
 |---|---|
-| `client/src/components/layout/Sidebar.tsx` | Reusable dark-navy sidebar with Project Orion logo, "+ New AI Task" CTA, 9 nav items (Dashboard → Analytics), Settings and Support at bottom. Active route highlighted via Wouter `useLocation`. |
-| `client/src/components/layout/Header.tsx` | Reusable top navigation bar with breadcrumb tabs (Workspaces / Recent / Pinned), CMD+K search bar, icon buttons (Bell, History, Flag), Export + Run AI action buttons, user avatar. |
-| `client/src/pages/CompanyIntelligence.tsx` | Full Company Intelligence page — 12 data sections, TypeScript throughout, realistic mock data for Snowflake Inc. |
+| `client/src/pages/ResearchCenter.tsx` | Full Research Center page — 11 sections, TypeScript, realistic mock data. ~850 lines. |
 
-### Modified Files
+### Modified File
 
 | File | Change |
 |---|---|
-| `client/src/App.tsx` | Added `import CompanyIntelligence` and `<Route path="/intelligence" component={CompanyIntelligence} />`. Existing `/` route (Box.tsx) left untouched. |
+| `client/src/App.tsx` | Added `import ResearchCenter` and `<Route path="/research" component={ResearchCenter} />`. No other pages touched. |
+
+### Reused Without Modification
+
+| Component | Reused as-is |
+|---|---|
+| `client/src/components/layout/Sidebar.tsx` | `<Sidebar activePage="research" />` — "Research" item highlighted |
+| `client/src/components/layout/Header.tsx` | `<Header />` — identical top nav bar |
 
 ---
 
-## All 12 Sections Implemented
+## All 11 Sections Implemented
 
-1. **Company Profile Header** — Logo avatar, company name, ticker/exchange, Active Evaluation badge, quick-stat row (website, HQ, headcount, founded, last updated), Open CRM + Run AI Brief CTAs.
+### Page-level
+**Stats Strip** — 5 metric cards spanning the full width: Session Duration (41 min), Sources Scanned (12), Facts Extracted (8), Accounts Flagged (3 · $4.2M ARR at risk), Confidence Score (91%).
 
-2. **Key Metrics Strip** — 4 metric cards: Market Cap ($42.8B), ARR ($3.2B), Net Revenue Retention (128%), Account Owner (Sarah Jenkins). Trend indicators (↑) with color-coded sub-labels.
+### Left Column (col-span-3)
 
-3. **Company Overview** — Full company description paragraph + 6-cell fact grid (Industry, Stage, Fiscal Year End, Customer Count, Fortune 500 Customers, Regions).
+1. **Research Queue** — 4 queued research tasks with company name, priority badges (HIGH/MEDIUM), ETA, and time-since-queued. "Add to queue" dashed CTA at bottom. Stripe Engineering and Cloudflare flagged HIGH.
 
-4. **AI Summary** — Dark-themed card (matching the existing design's dark card language). GPT-4o badge, timestamp, headline, 4 bulleted insight points with checkmark icons, Regenerate button.
+2. **Agent Status** — 4 AI agents with animated live-pulse status dots, progress bars, and elapsed durations:
+   - Web Intelligence Agent — 78% · 12m 34s (running)
+   - Data Synthesis Agent — 100% complete · 6m 18s
+   - Fact Verification Agent — 62% · 4m 51s (running)
+   - Pipeline Signal Agent — 100% complete · 3m 42s
 
-5. **Technology Stack** — 6 categories (Cloud Infrastructure, Data & Analytics, DevOps, Languages, Security, CRM & Sales), each with icon, color-coded pill tags for individual tools.
+3. **Conversation History** — 4 past research sessions (Snowflake leadership, Databricks market share, Salesforce CRM, NVIDIA AI) with company, date, message count, and completion status.
 
-6. **Leadership** — 5 people table with initials avatars, name, title, tenure date, and signal badge (New – key contact / Stable / Key Influencer / Technical Decision Maker).
+### Center Column (col-span-6)
 
-7. **Funding History** — 4-row table: Date, Round, Amount, Lead Investors, Valuation, Status. Clean sortable-style layout with "Public" badge for IPO row.
+4. **AI Chat Workspace** — Full conversational research interface. 6 messages in a live session (Snowflake vs. Databricks competitive analysis). User messages (black right-aligned bubbles), AI messages (light left-aligned), a "thinking" spinner state for the in-progress message, and source citation tags below AI responses. Pause + overflow action buttons in header.
 
-8. **Hiring Trends** — Recharts `BarChart` (6 months: Feb–Jul), large headline stat (289 active postings), +34% YoY badge, Top 5 Most Active Roles sub-list with department tags and trend arrows.
+5. **Prompt Input** — Scrollable suggested-prompt chips (3 examples), multiline textarea with AI Suggest + Deep Research secondary actions, ↵ to send hint, black send button.
 
-9. **News Feed** — 4 articles with source + timestamp, color-coded category tags (Product Launch, Hiring Signal, Financial, Market Intelligence), external link arrow.
+6. **Research Results** — 4 structured findings with confidence bars, colored category tags (Product Risk / Pipeline Risk / Retention Signal / Competitive Response), and "View evidence" links. First card highlighted red to signal urgency.
 
-10. **Buying Signals** — 6 signals with severity badges (HIGH/MEDIUM/LOW), colored icon tiles, category labels, relative dates. Red/amber/gray color coding by urgency.
+### Right Column (col-span-3)
 
-11. **AI Recommendations** (right column) — 3 prioritized action cards, each with title, description, Effort/Impact metadata row, CTA link. "HIGH"/"MEDIUM" priority badges.
+7. **Confidence Score** — SVG circular gauge (91%), five sub-dimension progress bars: Source Quality 96%, Data Freshness 93%, Fact Verification 85%, Coverage Depth 88%, Pipeline Accuracy 79%.
 
-12. **Confidence Score** (right column) — SVG circular gauge rendering **87%** (fixed to show `87% score` unambiguously). Five sub-dimension progress bars: Company Data 95%, Contact Quality 82%, Signal Freshness 91%, Funding Data 78%, Tech Stack 85%.
+8. **Supporting Evidence** — 4 cited sources with green/amber relevance dots, verbatim quote snippets, source name + date, and external link buttons. Sources: Gartner Peer Insights, SEC EDGAR (Snowflake Q2 earnings), LinkedIn Jobs, G2 Crowd.
 
-13. **Sources Panel** (right column) — 6 data sources with live/stale status dots, record counts, last-sync timestamps, "Connect new data source" dashed CTA.
+9. **Sources** — 6 data sources with live/stale status dots, type, record count, last-sync time. Sync All button in header.
+
+10. **Extracted Facts** — 8 structured facts with green checkmark (verified) or amber circle (pending) icons, fact text, and category labels (Product, Funding, Signal, Switching Cost, Market).
+
+### Full-Width Bottom
+
+11. **Session Timeline** — 8 chronological events from the current research session. Each has a colored icon tile (black for session start, indigo for agent events, green for results, red for alerts, spinning loader for in-progress), event name, timestamp, and detail text. Vertical connector line threads through all items.
 
 ---
 
-## Design Fidelity
+## Design System Compliance
 
-All components match the Figma design tokens extracted from the live Figma file (`ThnrCtOzx5LeFnx6ZSIzFA`):
+All components use the exact tokens from the Figma dashboard frame:
 
-| Token | Value |
+| Token | Value used |
 |---|---|
 | Page background | `#F7F8FA` |
-| Card background | `#FFFFFF` |
-| Card border | `#E5E7EB` |
-| Card header bg | `#FAFAFA` |
-| Card radius | `rounded-[12px]` |
+| Card bg / border / radius | `white` / `#E5E7EB` / `rounded-[12px]` |
+| Card section header | `bg-[#FAFAFA]` + `border-b border-[#E5E7EB]` |
 | Card shadow | `shadow-[0px_2px_4px_rgba(0,0,0,0.02)]` |
-| Primary text | `#111827` / black |
-| Secondary text | `#596374` |
-| Green accent | `#16A34A` |
-| Section label | 11px · uppercase · tracking-[0.55px] |
-| Sidebar bg | `#0F1117` |
-| Sidebar active | `#1E2235` |
+| Primary / secondary text | `#111827` / `#596374` |
+| Section label | `text-[11px] font-medium uppercase tracking-[0.44px]` |
+| Sidebar bg / active | `#0F1117` / `#1E2235` |
 | Font | Inter |
 
 ---
 
-## Known Constraints
+## Routing Summary (all routes)
 
-- **Dashboard (`/`) unchanged** — `Box.tsx` still renders the original 17024×1692px SVG export from the Figma file. The Company Intelligence page is a fully independent route.
-- **Mock data only** — All data in `CompanyIntelligence.tsx` is static. Wiring to a real data source (CRM API, enrichment provider) is a natural next step.
-- **No Figma frame for Intelligence** — The Figma file node `742:4076` contains only the Dashboard frame. The Company Intelligence page was built from design-token extraction + screenshot analysis of the full design strip.
+| Route | Page | Status |
+|---|---|---|
+| `/` | `Box.tsx` — static SVG dashboard | ✅ Unchanged |
+| `/intelligence` | `CompanyIntelligence.tsx` — 12-section page | ✅ Unchanged |
+| `/research` | `ResearchCenter.tsx` — 11-section page | ✅ New |
+| All others | `NotFound` 404 | — |
 
 ---
 
-## Navigation
+## Mock Data — Current Session
 
-- Clicking **Intelligence** in the sidebar navigates to `/intelligence`.
-- Clicking **Dashboard** returns to `/` (existing SVG dashboard).
-- All other sidebar links (`/research`, `/graph`, etc.) are wired but render the 404 page until those pages are built.
+**Research topic:** "Snowflake Inc. — Competitive displacement analysis vs. Databricks"
+**Key finding:** 3 pipeline accounts (Stripe Engineering, Cloudflare, Figma) show active Databricks evaluation signals totalling ~$4.2M ARR at risk. Stripe Engineering is the highest-priority intervention window (30–60 days before a POC is formalized).

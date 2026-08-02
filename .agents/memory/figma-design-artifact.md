@@ -41,6 +41,7 @@ description: Design tokens, layout conventions, and routing patterns for the fig
 
 - `/` → `Box.tsx` (static SVG export, do NOT modify)
 - `/intelligence` → `CompanyIntelligence.tsx` (12-section page)
+- `/research` → `ResearchCenter.tsx` (11-section page, 3-column layout + full-width timeline)
 
 ## Key quirk
 
