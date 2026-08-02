@@ -10,6 +10,7 @@ import CompanyIntelligence from "@/pages/CompanyIntelligence";
 import ResearchCenter from "@/pages/ResearchCenter";
 import Graph from "@/pages/Graph";
 import Timeline from "@/pages/Timeline";
+import Campaigns from "@/pages/Campaigns";
 
 function Router() {
   return (
@@ -20,6 +21,7 @@ function Router() {
       <Route path="/research" component={ResearchCenter} />
       <Route path="/graph" component={Graph} />
       <Route path="/timeline" component={Timeline} />
+      <Route path="/campaigns" component={Campaigns} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>

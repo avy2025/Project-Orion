@@ -44,6 +44,7 @@ description: Design tokens, layout conventions, and routing patterns for the fig
 - `/research` → `ResearchCenter.tsx` (11-section page, 3-column layout + full-width timeline)
 - `/graph` → `Graph.tsx` (SVG force-directed network graph, 3-column layout, interactive node selection)
 - `/timeline` → `Timeline.tsx` (chronological event feed, 3-column layout, filterable by kind/priority/date)
+- `/campaigns` → `Campaigns.tsx` (campaign list with tabs/search, AI score donuts, right-panel detail + upcoming sends)
 
 ## Key quirk
 
