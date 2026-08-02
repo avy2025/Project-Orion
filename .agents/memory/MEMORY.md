@@ -1,0 +1,1 @@
+- [figma-design artifact layout](figma-design-artifact.md) — design tokens, Sidebar/Header layout pattern, routing, and Tailwind SVG max-width quirk for Project Orion dashboard.
