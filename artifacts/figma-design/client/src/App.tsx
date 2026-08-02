@@ -9,6 +9,7 @@ import { Box } from "@/pages/Box";
 import CompanyIntelligence from "@/pages/CompanyIntelligence";
 import ResearchCenter from "@/pages/ResearchCenter";
 import Graph from "@/pages/Graph";
+import Timeline from "@/pages/Timeline";
 
 function Router() {
   return (
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/intelligence" component={CompanyIntelligence} />
       <Route path="/research" component={ResearchCenter} />
       <Route path="/graph" component={Graph} />
+      <Route path="/timeline" component={Timeline} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>
