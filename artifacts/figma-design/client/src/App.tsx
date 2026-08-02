@@ -8,6 +8,7 @@ import NotFound from "@/pages/not-found";
 import { Box } from "@/pages/Box";
 import CompanyIntelligence from "@/pages/CompanyIntelligence";
 import ResearchCenter from "@/pages/ResearchCenter";
+import Graph from "@/pages/Graph";
 
 function Router() {
   return (
@@ -16,6 +17,7 @@ function Router() {
       <Route path="/" component={Box} />
       <Route path="/intelligence" component={CompanyIntelligence} />
       <Route path="/research" component={ResearchCenter} />
+      <Route path="/graph" component={Graph} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>
