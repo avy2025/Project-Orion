@@ -46,6 +46,8 @@ description: Design tokens, layout conventions, and routing patterns for the fig
 - `/timeline` → `Timeline.tsx` (chronological event feed, 3-column layout, filterable by kind/priority/date)
 - `/campaigns` → `Campaigns.tsx` (campaign list with tabs/search, AI score donuts, right-panel detail + upcoming sends)
 - `/agents` → `Agents.tsx` (2-col agent grid, status tabs, resource meters, task queue, dark terminal system log)
+- `/repository` → `Repository.tsx` (3-col: folder tree, doc grid/list with kind filters, document preview panel)
+- `/analytics` → `Analytics.tsx` (Recharts area/bar/pie charts, pipeline funnel, win-loss, signal attribution, accounts table)
 
 ## Key quirk
 

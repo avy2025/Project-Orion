@@ -12,6 +12,8 @@ import Graph from "@/pages/Graph";
 import Timeline from "@/pages/Timeline";
 import Campaigns from "@/pages/Campaigns";
 import Agents from "@/pages/Agents";
+import Repository from "@/pages/Repository";
+import Analytics from "@/pages/Analytics";
 
 function Router() {
   return (
@@ -24,6 +26,8 @@ function Router() {
       <Route path="/timeline" component={Timeline} />
       <Route path="/campaigns" component={Campaigns} />
       <Route path="/agents" component={Agents} />
+      <Route path="/repository" component={Repository} />
+      <Route path="/analytics" component={Analytics} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>
