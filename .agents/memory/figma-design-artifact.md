@@ -45,6 +45,7 @@ description: Design tokens, layout conventions, and routing patterns for the fig
 - `/graph` → `Graph.tsx` (SVG force-directed network graph, 3-column layout, interactive node selection)
 - `/timeline` → `Timeline.tsx` (chronological event feed, 3-column layout, filterable by kind/priority/date)
 - `/campaigns` → `Campaigns.tsx` (campaign list with tabs/search, AI score donuts, right-panel detail + upcoming sends)
+- `/agents` → `Agents.tsx` (2-col agent grid, status tabs, resource meters, task queue, dark terminal system log)
 
 ## Key quirk
 

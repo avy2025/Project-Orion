@@ -11,6 +11,7 @@ import ResearchCenter from "@/pages/ResearchCenter";
 import Graph from "@/pages/Graph";
 import Timeline from "@/pages/Timeline";
 import Campaigns from "@/pages/Campaigns";
+import Agents from "@/pages/Agents";
 
 function Router() {
   return (
@@ -22,6 +23,7 @@ function Router() {
       <Route path="/graph" component={Graph} />
       <Route path="/timeline" component={Timeline} />
       <Route path="/campaigns" component={Campaigns} />
+      <Route path="/agents" component={Agents} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>
