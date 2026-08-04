@@ -1,20 +1,99 @@
-// Export your models here. Add one export per file
-// export * from "./posts";
-//
-// Each model/table should ideally be split into different files.
-// Each model/table should define a Drizzle table, insert schema, and types:
-//
-//   import { pgTable, text, serial } from "drizzle-orm/pg-core";
-//   import { createInsertSchema } from "drizzle-zod";
-//   import { z } from "zod/v4";
-//
-//   export const postsTable = pgTable("posts", {
-//     id: serial("id").primaryKey(),
-//     title: text("title").notNull(),
-//   });
-//
-//   export const insertPostSchema = createInsertSchema(postsTable).omit({ id: true });
-//   export type InsertPost = z.infer<typeof insertPostSchema>;
-//   export type Post = typeof postsTable.$inferSelect;
+/**
+ * Schema barrel — exports every table, enum, Zod schema, and type.
+ *
+ * Drizzle reads this file as its schema entry point (see drizzle.config.ts).
+ * The api-server and other consumers import from "@workspace/db/schema".
+ */
 
-export {}
+// ─── Shared Enums & Helpers ─────────────────────────────────────────────────
+export {
+  objectLifecycleEnum,
+  knowledgeReviewEnum,
+  verificationStatusEnum,
+  userRoleEnum,
+  notificationPriorityEnum,
+  timelineEventCategoryEnum,
+  auditActionEnum,
+  relationshipTypeEnum,
+  evidenceSourceTypeEnum,
+} from "./helpers";
+
+// ─── Organizations ──────────────────────────────────────────────────────────
+export {
+  organizations,
+  insertOrganizationSchema,
+  selectOrganizationSchema,
+} from "./organizations";
+export type { InsertOrganization, Organization } from "./organizations";
+
+// ─── Users & Teams ──────────────────────────────────────────────────────────
+export {
+  users,
+  teams,
+  teamMembers,
+  insertUserSchema,
+  selectUserSchema,
+  insertTeamSchema,
+  selectTeamSchema,
+} from "./users";
+export type { InsertUser, User, InsertTeam, Team } from "./users";
+
+// ─── Companies ──────────────────────────────────────────────────────────────
+export {
+  companies,
+  insertCompanySchema,
+  selectCompanySchema,
+} from "./companies";
+export type { InsertCompany, Company } from "./companies";
+
+// ─── Contacts ───────────────────────────────────────────────────────────────
+export {
+  contacts,
+  insertContactSchema,
+  selectContactSchema,
+} from "./contacts";
+export type { InsertContact, Contact } from "./contacts";
+
+// ─── Evidence ───────────────────────────────────────────────────────────────
+export {
+  evidence,
+  insertEvidenceSchema,
+  selectEvidenceSchema,
+} from "./evidence";
+export type { InsertEvidence, Evidence } from "./evidence";
+
+// ─── Knowledge Facts ────────────────────────────────────────────────────────
+export {
+  knowledgeFacts,
+  factEvidence,
+  insertKnowledgeFactSchema,
+  selectKnowledgeFactSchema,
+} from "./knowledge-facts";
+export type { InsertKnowledgeFact, KnowledgeFact } from "./knowledge-facts";
+
+// ─── Relationship Edges ─────────────────────────────────────────────────────
+export {
+  relationshipEdges,
+  insertRelationshipEdgeSchema,
+  selectRelationshipEdgeSchema,
+} from "./relationship-edges";
+export type {
+  InsertRelationshipEdge,
+  RelationshipEdge,
+} from "./relationship-edges";
+
+// ─── Timeline Events ────────────────────────────────────────────────────────
+export {
+  timelineEvents,
+  insertTimelineEventSchema,
+  selectTimelineEventSchema,
+} from "./timeline-events";
+export type { InsertTimelineEvent, TimelineEvent } from "./timeline-events";
+
+// ─── Audit Logs ─────────────────────────────────────────────────────────────
+export {
+  auditLogs,
+  insertAuditLogSchema,
+  selectAuditLogSchema,
+} from "./audit-logs";
+export type { InsertAuditLog, AuditLog } from "./audit-logs";
