@@ -1,15 +1,27 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Project Orion AI-Native Business Intelligence Operating System API Specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: companies
+    description: Living Company Profile ("Digital Twin") operations (FR-CI-01)
+  - name: contacts
+    description: Contact & Decision Maker mapping operations (FR-CI-03)
+  - name: knowledge
+    description: Knowledge Repository & Evidence operations (FR-KR-01, FR-RC-02)
+  - name: timeline
+    description: Chronological Event Timeline operations (FR-OT-01)
+  - name: graph
+    description: Interactive Relationship Graph operations (FR-RG-01)
+  - name: audit
+    description: Audit trail operations (FR-SEC-03)
+
 paths:
   /healthz:
     get:
@@ -24,6 +36,412 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /companies:
+    get:
+      operationId: listCompanies
+      tags: [companies]
+      summary: List companies
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: industry
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of companies
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyListResponse"
+    post:
+      operationId: createCompany
+      tags: [companies]
+      summary: Create company
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCompanyInput"
+      responses:
+        "201":
+          description: Company created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyResponse"
+
+  /companies/{id}:
+    get:
+      operationId: getCompany
+      tags: [companies]
+      summary: Get company by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Company details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyResponse"
+    patch:
+      operationId: updateCompany
+      tags: [companies]
+      summary: Update company
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCompanyInput"
+      responses:
+        "200":
+          description: Company updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyResponse"
+    delete:
+      operationId: archiveCompany
+      tags: [companies]
+      summary: Archive company
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Company archived
+
+  /companies/{id}/profile:
+    get:
+      operationId: getCompanyProfile
+      tags: [companies]
+      summary: Get aggregated company profile (Digital Twin)
+      description: >-
+        Aggregates firmographics, computed Company Health Score, tech stack,
+        decision-makers, org structure, funding history, hiring trends, buying
+        signals, news, and Knowledge Repository facts with evidence.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Aggregated company profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyProfileResponse"
+        "404":
+          description: Company not found
+
+  /contacts:
+    get:
+      operationId: listContacts
+      tags: [contacts]
+      summary: List contacts
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: company_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of contacts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactListResponse"
+    post:
+      operationId: createContact
+      tags: [contacts]
+      summary: Create contact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateContactInput"
+      responses:
+        "201":
+          description: Contact created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactResponse"
+
+  /contacts/{id}:
+    get:
+      operationId: getContact
+      tags: [contacts]
+      summary: Get contact by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Contact details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactResponse"
+    patch:
+      operationId: updateContact
+      tags: [contacts]
+      summary: Update contact
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateContactInput"
+      responses:
+        "200":
+          description: Contact updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactResponse"
+
+  /knowledge/facts:
+    get:
+      operationId: listKnowledgeFacts
+      tags: [knowledge]
+      summary: List knowledge facts
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: subject_type
+          in: query
+          schema:
+            type: string
+        - name: subject_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of facts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeFactListResponse"
+    post:
+      operationId: createKnowledgeFact
+      tags: [knowledge]
+      summary: Create a knowledge fact with evidence
+      description: >-
+        Creates a fact in the Knowledge Repository along with optional inline
+        evidence (FR-KR-01, BR-SW-03). Facts start in "discovered" state and
+        must be approved via the approval workflow (FR-KR-03).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKnowledgeFactRequest"
+      responses:
+        "201":
+          description: Fact created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeFactResponse"
+
+  /knowledge/facts/{id}:
+    get:
+      operationId: getKnowledgeFact
+      tags: [knowledge]
+      summary: Get a knowledge fact with its evidence
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Fact details with evidence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeFactResponse"
+
+  /knowledge/facts/{id}/approve:
+    post:
+      operationId: approveKnowledgeFact
+      tags: [knowledge]
+      summary: Approve a discovered fact (FR-KR-03)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Fact approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeFactResponse"
+
+  /knowledge/facts/{id}/reject:
+    post:
+      operationId: rejectKnowledgeFact
+      tags: [knowledge]
+      summary: Reject a discovered fact (archives with reason, never deletes)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+              required:
+                - reason
+      responses:
+        "200":
+          description: Fact archived with reason
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeFactResponse"
+
+  /evidence:
+    get:
+      operationId: listEvidence
+      tags: [knowledge]
+      summary: List evidence records
+      responses:
+        "200":
+          description: List of evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Evidence"
+        "400":
+          description: Invalid request
+    post:
+      operationId: createEvidence
+      tags: [knowledge]
+      summary: Create an evidence record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEvidenceInput"
+      responses:
+        "201":
+          description: Evidence created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Evidence"
+
+  /timeline/events:
+    get:
+      operationId: listTimelineEvents
+      tags: [timeline]
+      summary: List timeline events
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: subject_type
+          in: query
+          schema:
+            type: string
+        - name: subject_id
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of timeline events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimelineEventListResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +452,608 @@ components:
       required:
         - status
 
+    Pagination:
+      type: object
+      properties:
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+      required:
+        - total
+        - limit
+        - offset
+        - hasMore
+
+    Company:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        name:
+          type: string
+        domain:
+          type: string
+        logoUrl:
+          type: string
+        description:
+          type: string
+        industry:
+          type: string
+        employeeCount:
+          type: integer
+        annualRevenue:
+          type: string
+        foundedYear:
+          type: integer
+        headquarters:
+          type: string
+        website:
+          type: string
+        healthScore:
+          type: number
+        lifecycleState:
+          type: string
+        verificationStatus:
+          type: string
+        confidenceScore:
+          type: number
+        version:
+          type: integer
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - orgId
+        - name
+        - version
+
+    CreateCompanyInput:
+      type: object
+      properties:
+        name:
+          type: string
+        domain:
+          type: string
+        industry:
+          type: string
+        employeeCount:
+          type: integer
+        annualRevenue:
+          type: string
+        description:
+          type: string
+      required:
+        - name
+
+    UpdateCompanyInput:
+      type: object
+      properties:
+        name:
+          type: string
+        domain:
+          type: string
+        industry:
+          type: string
+        employeeCount:
+          type: integer
+        annualRevenue:
+          type: string
+        version:
+          type: integer
+
+    CompanyResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Company"
+      required:
+        - data
+
+    CompanyListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Company"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required:
+        - data
+        - pagination
+
+    Contact:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        companyId:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        jobTitle:
+          type: string
+        department:
+          type: string
+        seniority:
+          type: string
+        influenceScore:
+          type: number
+        relationshipStrength:
+          type: number
+        version:
+          type: integer
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - orgId
+        - firstName
+        - lastName
+
+    CreateContactInput:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        companyId:
+          type: string
+        email:
+          type: string
+        jobTitle:
+          type: string
+        department:
+          type: string
+      required:
+        - firstName
+        - lastName
+
+    UpdateContactInput:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        jobTitle:
+          type: string
+        department:
+          type: string
+        version:
+          type: integer
+
+    ContactResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Contact"
+      required:
+        - data
+
+    ContactListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contact"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required:
+        - data
+        - pagination
+
+    KnowledgeFact:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        subjectType:
+          type: string
+        subjectId:
+          type: string
+        category:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+        reviewState:
+          type: string
+        verificationStatus:
+          type: string
+        confidenceScore:
+          type: number
+      required:
+        - id
+        - orgId
+        - category
+        - label
+        - value
+
+    KnowledgeFactListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeFact"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required:
+        - data
+        - pagination
+
+    TimelineEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        subjectType:
+          type: string
+        subjectId:
+          type: string
+        category:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        eventDate:
+          type: string
+      required:
+        - id
+        - orgId
+        - category
+        - title
+        - eventDate
+
+    TimelineEventListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimelineEvent"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required:
+        - data
+        - pagination
+
+    HealthFactors:
+      type: object
+      additionalProperties:
+        type: number
+
+    HealthScore:
+      type: object
+      properties:
+        overall:
+          type: number
+        score:
+          type: number
+        factors:
+          $ref: "#/components/schemas/HealthFactors"
+        suffix:
+          type: string
+          enum: ["score"]
+      required:
+        - overall
+        - score
+        - factors
+        - suffix
+
+    DecisionMaker:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        jobTitle:
+          type: string
+          nullable: true
+        department:
+          type: string
+          nullable: true
+        seniority:
+          type: string
+          nullable: true
+        influenceScore:
+          type: number
+          nullable: true
+        relationshipStrength:
+          type: number
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        avatarUrl:
+          type: string
+          nullable: true
+
+    FundingHistoryRow:
+      type: object
+      properties:
+        date:
+          type: string
+        round:
+          type: string
+        amount:
+          type: string
+        investors:
+          type: string
+        valuation:
+          type: string
+        status:
+          type: string
+
+    HiringRole:
+      type: object
+      properties:
+        title:
+          type: string
+        count:
+          type: integer
+        dept:
+          type: string
+        trend:
+          type: string
+
+    HiringData:
+      type: object
+      properties:
+        activePostings:
+          type: integer
+          nullable: true
+        yoyGrowth:
+          type: integer
+          nullable: true
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/HiringRole"
+
+    BuyingSignal:
+      type: object
+      properties:
+        id:
+          type: string
+        signal:
+          type: string
+        severity:
+          type: string
+          enum: ["high", "medium", "low"]
+        category:
+          type: string
+        date:
+          type: string
+
+    NewsItem:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        source:
+          type: string
+        date:
+          type: string
+        summary:
+          type: string
+        tag:
+          type: string
+
+    AiSummary:
+      type: object
+      properties:
+        headline:
+          type: string
+        points:
+          type: array
+          items:
+            type: string
+        generatedAt:
+          type: string
+
+    ConfidenceBreakdownItem:
+      type: object
+      properties:
+        label:
+          type: string
+        score:
+          type: number
+
+    Confidence:
+      type: object
+      properties:
+        overall:
+          type: number
+        breakdown:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfidenceBreakdownItem"
+
+    OrgStructureGroup:
+      type: object
+      properties:
+        department:
+          type: string
+        members:
+          type: integer
+
+    Evidence:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        sourceType:
+          type: string
+        sourceUrl:
+          type: string
+          nullable: true
+        sourceName:
+          type: string
+          nullable: true
+        content:
+          type: string
+          nullable: true
+        reliabilityScore:
+          type: number
+          nullable: true
+        verificationStatus:
+          type: string
+        collectedBy:
+          type: string
+          nullable: true
+      required:
+        - id
+        - orgId
+        - sourceType
+
+    CreateEvidenceInput:
+      type: object
+      properties:
+        sourceType:
+          type: string
+        sourceUrl:
+          type: string
+        sourceName:
+          type: string
+        content:
+          type: string
+        reliabilityScore:
+          type: number
+      required:
+        - sourceType
+
+    KnowledgeFactInput:
+      type: object
+      properties:
+        subjectType:
+          type: string
+          default: company
+        subjectId:
+          type: string
+        category:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+        structuredValue:
+          type: string
+        confidenceScore:
+          type: number
+      required:
+        - subjectType
+        - subjectId
+        - category
+        - label
+        - value
+
+    CreateKnowledgeFactRequest:
+      type: object
+      properties:
+        fact:
+          $ref: "#/components/schemas/KnowledgeFactInput"
+        evidenceIds:
+          type: array
+          items:
+            type: string
+        evidence:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreateEvidenceInput"
+      required:
+        - fact
+
+    KnowledgeFactResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/KnowledgeFact"
+      required:
+        - data
+
+    CompanyProfile:
+      type: object
+      properties:
+        company:
+          $ref: "#/components/schemas/Company"
+        healthScore:
+          $ref: "#/components/schemas/HealthScore"
+        techStack:
+          type: array
+          items:
+            type: string
+        decisionMakers:
+          type: array
+          items:
+            $ref: "#/components/schemas/DecisionMaker"
+        orgStructure:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrgStructureGroup"
+        fundingHistory:
+          type: array
+          items:
+            $ref: "#/components/schemas/FundingHistoryRow"
+        hiring:
+          $ref: "#/components/schemas/HiringData"
+        buyingSignals:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuyingSignal"
+        news:
+          type: array
+          items:
+            $ref: "#/components/schemas/NewsItem"
+        aiSummary:
+          $ref: "#/components/schemas/AiSummary"
+        confidence:
+          $ref: "#/components/schemas/Confidence"
+        facts:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeFact"
+      required:
+        - company
+        - healthScore
+
+    CompanyProfileResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/CompanyProfile"
+      required:
+        - data
