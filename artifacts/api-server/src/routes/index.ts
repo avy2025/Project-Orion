@@ -1,8 +1,25 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import companiesRouter from "./companies";
+import contactsRouter from "./contacts";
+import knowledgeRouter from "./knowledge";
+import timelineRouter from "./timeline";
+import graphRouter from "./graph";
+import auditRouter from "./audit";
+import { authenticate } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+// Public health check route
 router.use(healthRouter);
+
+// Authenticated API routes
+router.use(authenticate);
+router.use(companiesRouter);
+router.use(contactsRouter);
+router.use(knowledgeRouter);
+router.use(timelineRouter);
+router.use(graphRouter);
+router.use(auditRouter);
 
 export default router;
