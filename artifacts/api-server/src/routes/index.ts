@@ -6,6 +6,7 @@ import knowledgeRouter from "./knowledge";
 import timelineRouter from "./timeline";
 import graphRouter from "./graph";
 import auditRouter from "./audit";
+import researchRouter from "./research";
 import { authenticate } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -21,5 +22,6 @@ router.use(knowledgeRouter);
 router.use(timelineRouter);
 router.use(graphRouter);
 router.use(auditRouter);
+router.use(researchRouter);
 
 export default router;
