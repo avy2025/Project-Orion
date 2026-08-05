@@ -97,3 +97,14 @@ export {
   selectAuditLogSchema,
 } from "./audit-logs";
 export type { InsertAuditLog, AuditLog } from "./audit-logs";
+
+// ─── Research Sessions ──────────────────────────────────────────────────────
+export {
+  researchSessions,
+  insertResearchSessionSchema,
+  selectResearchSessionSchema,
+} from "./research-sessions";
+export type {
+  InsertResearchSession,
+  ResearchSession,
+} from "./research-sessions";
