@@ -21,6 +21,8 @@ tags:
     description: Interactive Relationship Graph operations (FR-RG-01)
   - name: audit
     description: Audit trail operations (FR-SEC-03)
+  - name: research
+    description: Research Center operations (PRD §10.3, SRS §5.3 FR-RC)
 
 paths:
   /healthz:
@@ -441,6 +443,113 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimelineEventListResponse"
+
+  /research/sessions:
+    post:
+      operationId: createResearchSession
+      tags: [research]
+      summary: Create and start a research investigation (FR-RC-01)
+      description: Initiates an autonomous research run and returns the queued/running session. The UI polls GET /research/sessions/:id for live progress.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateResearchSessionRequest"
+      responses:
+        "201":
+          description: Session created and started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchSessionResponse"
+        "400":
+          description: Invalid research request
+    get:
+      operationId: listResearchSessions
+      tags: [research]
+      summary: List research sessions (Research History)
+      responses:
+        "200":
+          description: List of sessions plus available research plans
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchSessionListResponse"
+
+  /research/sessions/{id}:
+    get:
+      operationId: getResearchSession
+      tags: [research]
+      summary: Get a research session (live polling)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session with current status/progress/findings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchSessionResponse"
+        "404":
+          description: Session not found
+
+  /research/sessions/{id}/findings/{findingId}/approve:
+    post:
+      operationId: approveResearchFinding
+      tags: [research]
+      summary: Approve a finding into the Knowledge Repository (UC-01)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: findingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Finding approved; its KnowledgeFact transitioned to approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchFindingResponse"
+        "404":
+          description: Session or finding not found
+
+  /research/sessions/{id}/findings/{findingId}/reject:
+    post:
+      operationId: rejectResearchFinding
+      tags: [research]
+      summary: Reject a finding (archives its KnowledgeFact, FR-KR-03 exception)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: findingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Finding rejected; its KnowledgeFact archived
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResearchFindingResponse"
+        "404":
+          description: Session or finding not found
+
 
 components:
   schemas:
@@ -1057,3 +1166,206 @@ components:
           $ref: "#/components/schemas/CompanyProfile"
       required:
         - data
+
+    # ─── Research Center (PRD §10.3, SRS §5.3 FR-RC) ──────────────────────────
+
+    CreateResearchSessionRequest:
+      type: object
+      properties:
+        planType:
+          type: string
+          enum: [sales_discovery, competitor_analysis, investment_due_diligence, partnership_evaluation, custom]
+        title:
+          type: string
+        objective:
+          type: string
+        query:
+          type: string
+          nullable: true
+        companyId:
+          type: string
+          nullable: true
+        companyName:
+          type: string
+          nullable: true
+      required: [planType, title, objective]
+
+    ResearchAgentActivity:
+      type: object
+      properties:
+        name: { type: string }
+        task: { type: string }
+        status:
+          type: string
+          enum: [queued, running, complete, pending]
+        progress: { type: number }
+        duration: { type: string }
+
+    ResearchSessionEvent:
+      type: object
+      properties:
+        time: { type: string }
+        event: { type: string }
+        detail: { type: string }
+        type:
+          type: string
+          enum: [session, agent, data, result, alert, running]
+
+    ResearchFinding:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        detail: { type: string }
+        confidence: { type: number }
+        tag: { type: string }
+        tagColor: { type: string }
+        factId: { type: string, nullable: true }
+        evidenceIds:
+          type: array
+          items: { type: string }
+        approved: { type: boolean }
+        rejected: { type: boolean }
+        contradiction:
+          type: object
+          nullable: true
+          properties:
+            title: { type: string }
+            detail: { type: string }
+
+    ResearchEvidenceView:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        snippet: { type: string }
+        source: { type: string }
+        date: { type: string }
+        relevance:
+          type: string
+          enum: [high, medium, low]
+        url: { type: string, nullable: true }
+
+    ResearchSourceView:
+      type: object
+      properties:
+        name: { type: string }
+        type: { type: string }
+        records: { type: number }
+        status: { type: string, enum: [live, stale] }
+        sync: { type: string }
+
+    ResearchFactView:
+      type: object
+      properties:
+        fact: { type: string }
+        category: { type: string }
+        verified: { type: boolean }
+        reviewState: { type: string }
+
+    ResearchConfidence:
+      type: object
+      properties:
+        overall: { type: number }
+        breakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              score: { type: number }
+
+    ResearchContradiction:
+      type: object
+      properties:
+        title: { type: string }
+        detail: { type: string }
+        category: { type: string }
+        label: { type: string }
+        candidateValue: { type: string }
+        existingValue: { type: string }
+        existingFactId: { type: string }
+
+    ResearchSession:
+      type: object
+      properties:
+        id: { type: string }
+        orgId: { type: string }
+        userId: { type: string, nullable: true }
+        companyId: { type: string, nullable: true }
+        companyName: { type: string, nullable: true }
+        planType: { type: string }
+        title: { type: string }
+        objective: { type: string }
+        query: { type: string, nullable: true }
+        status:
+          type: string
+          enum: [queued, running, complete, no_findings, incomplete, error]
+        progress: { type: number }
+        elapsedSeconds: { type: integer }
+        startedAt: { type: string, format: date-time, nullable: true }
+        completedAt: { type: string, format: date-time, nullable: true }
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchAgentActivity" }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchSessionEvent" }
+        findings:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchFinding" }
+        evidence:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchEvidenceView" }
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchSourceView" }
+        facts:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchFactView" }
+        confidence:
+          $ref: "#/components/schemas/ResearchConfidence"
+        contradictions:
+          type: array
+          items: { $ref: "#/components/schemas/ResearchContradiction" }
+        summary: { type: string, nullable: true }
+
+    ResearchPlanInfo:
+      type: object
+      properties:
+        type: { type: string }
+        label: { type: string }
+        objective: { type: string }
+
+    ResearchSessionResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/ResearchSession"
+      required: [data]
+
+    ResearchSessionListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchSession"
+        pagination:
+          type: object
+          properties:
+            total: { type: integer }
+            limit: { type: integer }
+            offset: { type: integer }
+            hasMore: { type: boolean }
+        availablePlans:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResearchPlanInfo"
+
+    ResearchFindingResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/ResearchFinding"
+      required: [data]
