@@ -417,6 +417,70 @@ paths:
               schema:
                 $ref: "#/components/schemas/Evidence"
 
+  /graph:
+    get:
+      operationId: getGraph
+      tags: [graph]
+      summary: Get the Relationship Graph (FR-RG-01, FR-RG-03)
+      description: Returns nodes (companies, contacts, technologies) and edges with real relationship-strength and confidence scores backed by cited evidence.
+      parameters:
+        - name: entity_id
+          in: query
+          schema:
+            type: string
+          description: Focus a single entity (company or contact id) and keep its neighborhood
+        - name: relationship_type
+          in: query
+          schema:
+            type: string
+          description: Filter edges by relationship type (e.g. competes_with)
+        - name: node_type
+          in: query
+          schema:
+            type: string
+            enum: [company, contact, technology]
+          description: Filter nodes by type
+      responses:
+        "200":
+          description: Graph with nodes and edges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphResponse"
+
+  /graph/path:
+    get:
+      operationId: findGraphPath
+      tags: [graph]
+      summary: Multi-hop discovery between two entities (FR-RG-02)
+      parameters:
+        - name: start
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: end
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: max_hops
+          in: query
+          schema:
+            type: integer
+            default: 3
+      responses:
+        "200":
+          description: Shortest evidence-backed path
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphPathResponse"
+        "400":
+          description: Missing start or end
+        "404":
+          description: No path within the hop limit
+
   /timeline/events:
     get:
       operationId: listTimelineEvents
@@ -428,6 +492,11 @@ paths:
           schema:
             type: integer
             default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
         - name: subject_type
           in: query
           schema:
@@ -436,6 +505,37 @@ paths:
           in: query
           schema:
             type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+          description: Filter by timeline event category (corporate, leadership, workforce, technology, product, financial, sales_engagement, ai_detected)
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Inclusive lower bound on event date (SRS 18.5 filtering)
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Inclusive upper bound on event date (SRS 18.5 filtering)
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [date, confidence]
+            default: date
+          description: Sort field (SRS 18.6 sorting)
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+          description: Sort direction (SRS 18.6 sorting)
       responses:
         "200":
           description: List of timeline events
@@ -815,6 +915,101 @@ components:
       required:
         - data
         - pagination
+
+    GraphNode:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [company, contact, technology]
+        entityType:
+          type: string
+        entityId:
+          type: string
+        label:
+          type: string
+        meta:
+          type: string
+        influence:
+          type: number
+
+    GraphEdge:
+      type: object
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        relationshipType:
+          type: string
+        label:
+          type: string
+        strength:
+          type: number
+          description: Relationship Strength Score (0-100) backed by cited evidence (FR-RG-03)
+        confidence:
+          type: number
+        verified:
+          type: boolean
+
+    Graph:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphNode"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphEdge"
+        totalNodes:
+          type: integer
+        totalEdges:
+          type: integer
+      required:
+        - nodes
+        - edges
+        - totalNodes
+        - totalEdges
+
+    GraphResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Graph"
+      required:
+        - data
+
+    GraphPath:
+      type: object
+      properties:
+        path:
+          type: array
+          items:
+            type: string
+        hops:
+          type: array
+          items:
+            $ref: "#/components/schemas/GraphEdge"
+        length:
+          type: integer
+      required:
+        - path
+        - hops
+        - length
+
+    GraphPathResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/GraphPath"
+      required:
+        - data
 
     TimelineEvent:
       type: object
