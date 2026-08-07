@@ -5,7 +5,7 @@
  */
 
 import { Router, type Request, type Response, type NextFunction } from "express";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, asc, desc, gte, lte, sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   timelineEvents,
@@ -27,19 +27,36 @@ router.get(
       const subjectType = req.query.subject_type as string | undefined;
       const subjectId = req.query.subject_id as string | undefined;
       const category = req.query.category as any;
+      const dateFrom = req.query.date_from as string | undefined;
+      const dateTo = req.query.date_to as string | undefined;
+      const sortBy = (req.query.sort_by as string) || "date";
+      const order = (req.query.order as string) || "desc";
 
       const conditions = [eq(timelineEvents.orgId, orgId)];
 
       if (subjectType) conditions.push(eq(timelineEvents.subjectType, subjectType));
       if (subjectId) conditions.push(eq(timelineEvents.subjectId, subjectId));
       if (category) conditions.push(eq(timelineEvents.category, category));
+      if (dateFrom && !Number.isNaN(new Date(dateFrom).getTime())) {
+        conditions.push(gte(timelineEvents.eventDate, new Date(dateFrom)));
+      }
+      if (dateTo && !Number.isNaN(new Date(dateTo).getTime())) {
+        conditions.push(lte(timelineEvents.eventDate, new Date(dateTo)));
+      }
+
+      const orderColumn =
+        sortBy === "confidence"
+          ? timelineEvents.confidenceScore
+          : timelineEvents.eventDate;
+      const sortOrder =
+        order === "asc" ? asc(orderColumn) : desc(orderColumn);
 
       const [data, countResult] = await Promise.all([
         db
           .select()
           .from(timelineEvents)
           .where(and(...conditions))
-          .orderBy(desc(timelineEvents.eventDate))
+          .orderBy(sortOrder)
           .limit(limit)
           .offset(offset),
         db
