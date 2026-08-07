@@ -13,11 +13,15 @@
  * Knowledge Repository approval workflow (discovered → approved).
  */
 
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, ne } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   researchSessions,
   knowledgeFacts,
+  evidence,
+  factEvidence,
+  timelineEvents,
+  relationshipEdges,
   auditLogs,
 } from "@workspace/db/schema";
 import { runEngine, type EngineResult } from "./engine";
@@ -143,6 +147,9 @@ export async function approveFinding(
       })
       .where(and(eq(knowledgeFacts.id, factId), eq(knowledgeFacts.orgId, orgId)));
 
+    // Side effects (FR-CI-01, FR-RC-03): publish to Timeline + Relationship Graph.
+    await publishKnowledgeToTimelineAndGraph(orgId, existing, actorId);
+
     await db.insert(auditLogs).values({
       orgId,
       actorId,
@@ -206,6 +213,136 @@ export async function rejectFinding(
     .where(and(eq(researchSessions.id, sessionId), eq(researchSessions.orgId, orgId)));
 
   return { ...finding, approved: false, rejected: true };
+}
+
+// ─── Knowledge → Timeline & Graph side effects (FR-CI-01, FR-RC-03) ─────────
+
+/** Timeline event category governed by SRS §5.5. */
+type TimelineCategory =
+  | "corporate"
+  | "leadership"
+  | "workforce"
+  | "technology"
+  | "product"
+  | "financial"
+  | "sales_engagement"
+  | "ai_detected";
+
+/** Map a KnowledgeFact category to a governed Timeline event category (FR-OT-01). */
+function timelineCategoryFor(kind: string): TimelineCategory {
+  const k = kind.toLowerCase();
+  if (k.includes("revenue") || k.includes("funding") || k.includes("valuation") || k.includes("ipo"))
+    return "financial";
+  if (k.includes("leadership") || k.includes("exec") || k.includes("ceo"))
+    return "leadership";
+  if (k.includes("hire") || k.includes("workforce") || k.includes("expansion"))
+    return "workforce";
+  if (k.includes("tech") || k.includes("adoption") || k.includes("infra"))
+    return "technology";
+  if (k.includes("product") || k.includes("launch")) return "product";
+  if (k.includes("competitive") || k.includes("competit") || k.includes("acquir"))
+    return "corporate";
+  return "ai_detected";
+}
+
+/** Derives a RelationshipEdge type from the fact category (or null to skip). */
+function relationshipTypeForCategory(kind: string): string | null {
+  const k = kind.toLowerCase();
+  if (k.includes("competit") || k.includes("competes")) return "competes_with";
+  if (k.includes("partnership") || k.includes("partner")) return "partners_with";
+  if (k.includes("invest") || k.includes("funding") || k.includes("valuation")) return "invested_in";
+  if (k.includes("acquisition") || k.includes("acquire") || k.includes("merger")) return "acquired";
+  return null;
+}
+
+/**
+ * Publish an approved KnowledgeFact to the Organization Timeline (append-only
+ * event) and — where the fact establishes a relational signal — to the
+ * Relationship Graph as an edge. This is the end-to-end wiring that makes an
+ * approved research finding immediately visible on /timeline and /graph.
+ */
+async function publishKnowledgeToTimelineAndGraph(
+  orgId: string,
+  fact: typeof knowledgeFacts.$inferSelect,
+  actorId: string,
+): Promise<void> {
+  // Find the primary evidence backing this fact for provenance (FR-OT-01).
+  const [link] = await db
+    .select()
+    .from(factEvidence)
+    .where(and(eq(factEvidence.factId, fact.id)))
+    .limit(1);
+  const primaryEvidenceId = link ? link.evidenceId : null;
+
+  // 1) Timeline event — append-only (FR-OT-01). Never overwrite prior entries.
+  const [event] = await db
+    .insert(timelineEvents)
+    .values({
+      orgId,
+      subjectType: fact.subjectType,
+      subjectId: fact.subjectId,
+      category: timelineCategoryFor(fact.category),
+      title: `Research finding: ${fact.label}`,
+      description: fact.value,
+      eventDate: new Date(),
+      confidenceScore: fact.confidenceScore ?? 0.8,
+      verificationStatus: "verified",
+      primaryEvidenceId,
+      discoveredBy: "research_agent",
+    })
+    .returning();
+
+  // 2) Relationship edge — connect the subject to a peer entity when the fact
+  //    describes a concrete relationship (competes_with / partners_with / etc.).
+  const relType = relationshipTypeForCategory(fact.category);
+  if (relType) {
+    const [targetCompany] = await db
+      .select()
+      .from(knowledgeFacts)
+      .where(
+        and(
+          eq(knowledgeFacts.orgId, orgId),
+          eq(knowledgeFacts.reviewState, "approved"),
+          eq(knowledgeFacts.subjectType, "company"),
+          ne(knowledgeFacts.subjectId, fact.subjectId),
+          isNull(knowledgeFacts.archivedAt),
+        ),
+      )
+      .limit(1);
+    const targetId = targetCompany?.subjectId ?? null;
+    if (targetId) {
+      const [existingEdge] = await db
+        .select()
+        .from(relationshipEdges)
+        .where(
+          and(
+            eq(relationshipEdges.orgId, orgId),
+            eq(relationshipEdges.sourceType, fact.subjectType),
+            eq(relationshipEdges.sourceId, fact.subjectId),
+            eq(relationshipEdges.targetType, "company"),
+            eq(relationshipEdges.targetId, targetId),
+            eq(relationshipEdges.relationshipType, relType as never),
+          ),
+        )
+        .limit(1);
+      if (!existingEdge) {
+        await db.insert(relationshipEdges).values({
+          orgId,
+          sourceType: fact.subjectType,
+          sourceId: fact.subjectId,
+          targetType: "company",
+          targetId,
+          relationshipType: relType as never,
+          label: fact.label,
+          description: fact.value,
+          strengthScore: (fact.confidenceScore ?? 0.8) * 100,
+          confidenceScore: fact.confidenceScore ?? 0.8,
+          verificationStatus: "verified",
+          primaryEvidenceId,
+        });
+      }
+    }
+  }
 }
 
 // ─── Background runner ───────────────────────────────────────────────────────
