@@ -24,13 +24,11 @@ import {
   relationshipEdges,
   auditLogs,
 } from "@workspace/db/schema";
-import { runEngine, type EngineResult } from "./engine";
 import type {
   ResearchPlanType,
-  AgentActivity,
-  SessionEvent,
   ResearchFinding,
 } from "./types";
+import { orchestrateResearch } from "../agents/orchestrator";
 
 export interface CreateSessionInput {
   orgId: string;
@@ -75,8 +73,8 @@ export async function createAndRun(
     })
     .returning();
 
-  // Fire-and-forget the background run (do not await — the UI polls status).
-  runSession(session.id, input.orgId, input.userId).catch(async (err) => {
+  // Fire-and-forget the background orchestrated run (do not await — the UI polls status).
+  runOrchestrated(session.id, input.orgId, input.userId).catch(async (err) => {
     console.error("Research session background run failed:", err);
     await db
       .update(researchSessions)
@@ -347,7 +345,16 @@ async function publishKnowledgeToTimelineAndGraph(
 
 // ─── Background runner ───────────────────────────────────────────────────────
 
-async function runSession(sessionId: string, orgId: string, userId: string | null) {
+/**
+ * Run an investigation through the Multi-Agent Orchestrator (Research →
+ * Documentation → Personal Assistant). Each agent's task is recorded in the
+ * structured queue and every finding receives an explanation payload.
+ */
+async function runOrchestrated(
+  sessionId: string,
+  orgId: string,
+  userId: string | null,
+): Promise<void> {
   const [session] = await db
     .select()
     .from(researchSessions)
@@ -355,77 +362,19 @@ async function runSession(sessionId: string, orgId: string, userId: string | nul
     .limit(1);
   if (!session) return;
 
-  const began = Date.now();
-  const startedAt = new Date();
-
   await db
     .update(researchSessions)
-    .set({ status: "running", startedAt, elapsedSeconds: 0 })
+    .set({ status: "running", startedAt: new Date(), elapsedSeconds: 0 })
     .where(eq(researchSessions.id, sessionId));
 
-  let lastWrite = 0;
-
-  const onStatus = async (
-    agents: AgentActivity[],
-    events: SessionEvent[],
-    progress: number,
-  ) => {
-    const elapsedSeconds = Math.max(1, Math.round((Date.now() - began) / 1000));
-    // Throttle writes so polling sees meaningful intermediate states.
-    if (Date.now() - lastWrite < 250 && progress < 100) return;
-    lastWrite = Date.now();
-    await db
-      .update(researchSessions)
-      .set({ agents, events, progress, elapsedSeconds, updatedAt: new Date() })
-      .where(eq(researchSessions.id, sessionId));
-  };
-
-  let result: EngineResult;
-  try {
-    result = await runEngine({
-      orgId,
-      userId,
-      companyId: session.companyId,
-      planType: (session.planType as ResearchPlanType) ?? "custom",
-      title: session.title,
-      objective: session.objective,
-      query: session.query,
-      investigationId: sessionId,
-      onStatus,
-    });
-  } catch (err) {
-    console.error("Research engine failed:", err);
-    await db
-      .update(researchSessions)
-      .set({ status: "error", updatedAt: new Date() })
-      .where(eq(researchSessions.id, sessionId));
-    return;
-  }
-
-  const elapsedSeconds = Math.round((Date.now() - began) / 1000);
-  const finalStatus =
-    result.state.findings.length === 0
-      ? "no_findings"
-      : (session.status as string) || "complete";
-
-  await db
-    .update(researchSessions)
-    .set({
-      status:
-        finalStatus === "no_findings" ? "no_findings" : "complete",
-      progress: 100,
-      elapsedSeconds,
-      completedAt: new Date(),
-      agents: result.state.agents,
-      events: result.state.events,
-      findings: result.state.findings,
-      evidence: result.state.evidence,
-      sources: result.state.sources,
-      facts: result.state.facts,
-      confidence: result.state.confidence as never,
-      contradictions: result.state.contradictions,
-      summary: result.state.summary,
-      updatedAt: new Date(),
-    })
-    .where(eq(researchSessions.id, sessionId));
+  await orchestrateResearch({
+    orgId,
+    userId,
+    companyId: session.companyId,
+    planType: (session.planType as ResearchPlanType) ?? "custom",
+    title: session.title,
+    objective: session.objective,
+    query: session.query,
+    investigationId: sessionId,
+  });
 }

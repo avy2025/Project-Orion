@@ -31,6 +31,8 @@ import {
   scoreHealthFactors,
   type HealthScoreFactors,
 } from "./health-score";
+import { recordExplanation } from "./explainability";
+import { getAgentDefinition } from "./agents/registry";
 
 type CompanyRow = typeof companies.$inferSelect;
 type FactRow = typeof knowledgeFacts.$inferSelect & {
@@ -441,6 +443,32 @@ export async function getCompanyProfile(
       `Technology stack covers ${company.techStack.slice(0, 5).join(", ")} — signals modern infrastructure investment.`,
     );
   }
+
+  // ── Explainability: record the AI summary's payload (FR-XAI-01) ────────────
+  const summaryEvidenceIds = approvedFacts
+    .flatMap((f) => f.evidence ?? [])
+    .map((e) => e.id);
+  const profileStory = getAgentDefinition("data_synthesis");
+  const researchStory = getAgentDefinition("research");
+  await recordExplanation({
+    orgId,
+    targetType: "company_intelligence",
+    targetId: companyId,
+    title: `Company Intelligence brief — ${company.name}`,
+    rationale: headline,
+    confidenceScore: confidenceOverall / 100,
+    confidenceDescription:
+      "Confidence = average of company data, contact quality, signal freshness, funding data, and tech stack confidence (FR-CI).",
+    evidenceIds: summaryEvidenceIds.slice(0, 20),
+    agents: [
+      ...(profileStory
+        ? [{ key: profileStory.key, name: profileStory.name, role: profileStory.role }]
+        : []),
+      ...(researchStory
+        ? [{ key: researchStory.key, name: researchStory.name, role: researchStory.role }]
+        : []),
+    ],
+  });
 
   return {
     company,
