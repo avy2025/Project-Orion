@@ -57,6 +57,13 @@ export const PERMISSIONS = {
   // AI configuration (FR-ADM-03)
   "ai:configure": 90, // admin+
 
+  // Multi-Agent Orchestration (FR-ORC-01, FR-ORC-03)
+  "agents:view": 10,
+  "agents:manage": 90,
+
+  // Explainability (FR-XAI-01)
+  "explainability:view": 10,
+
   // Companies (FR-CI-01)
   "companies:create": 50,
   "companies:read": 10,

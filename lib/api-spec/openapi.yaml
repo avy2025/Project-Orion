@@ -650,6 +650,77 @@ paths:
         "404":
           description: Session or finding not found
 
+  /agents:
+    get:
+      operationId: listAgents
+      tags: [agents]
+      summary: List the agent fleet with live status and runtime metrics (FR-ORC-01)
+      description: Ensures the built-in agents exist for the org, then returns each agent's identity, status, current task, progress, and resource/usage metrics for the Agent Fleet dashboard.
+      responses:
+        "200":
+          description: Agent fleet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentListResponse"
+        "403":
+          description: Insufficient permissions (agents:view)
+
+  /agent-tasks:
+    get:
+      operationId: listAgentTasks
+      tags: [agents]
+      summary: List the structured AgentTask queue (FR-ORC-01)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: correlationId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Task queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTaskListResponse"
+        "403":
+          description: Insufficient permissions (agents:view)
+
+  /explain/{targetType}/{targetId}:
+    get:
+      operationId: getExplanation
+      tags: [explainability]
+      summary: Resolve the "Why?" explanation payload for an AI-generated object (FR-XAI-01)
+      description: Returns the reusable explanation (contributing evidence, confidence, contributing agents) for any finding, summary, insight, or recommendation. Every page shares this one endpoint.
+      parameters:
+        - name: targetType
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: targetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Explanation payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExplanationResponse"
+        "404":
+          description: No explanation recorded for this target
+        "403":
+          description: Insufficient permissions (explainability:view)
+
 
 components:
   schemas:
@@ -1563,4 +1634,105 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/ResearchFinding"
+      required: [data]
+
+    Agent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string }
+        name: { type: string }
+        role: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [idle, running, queued, paused, error] }
+        currentTask: { type: [string, "null"] }
+        progress: { type: number }
+        correlationId: { type: [string, "null"] }
+        sources: { type: array, items: { type: string } }
+        version: { type: string }
+        cpuPct: { type: number }
+        memoryMb: { type: number }
+        tasksCompleted: { type: integer }
+        accuracy: { type: number }
+        tasksPerHour: { type: number }
+        uptime: { type: number }
+        lastRunAt: { type: [string, "null"] }
+        lastError: { type: [string, "null"] }
+
+    AgentListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Agent"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required: [data]
+
+    AgentTask:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        agentId: { type: string, format: uuid }
+        agentKey: { type: string }
+        agentName: { type: string }
+        type: { type: string }
+        description: { type: string }
+        status: { type: string }
+        progress: { type: number }
+        priority: { type: integer }
+        correlationId: { type: [string, "null"] }
+        startedAt: { type: [string, "null"] }
+        completedAt: { type: [string, "null"] }
+        createdAt: { type: string }
+        error: { type: [string, "null"] }
+
+    AgentTaskListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentTask"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required: [data]
+
+    Explanation:
+      type: object
+      properties:
+        targetType: { type: string }
+        targetId: { type: string }
+        title: { type: string }
+        rationale: { type: string }
+        confidence:
+          type: object
+          properties:
+            score: { type: number }
+            description: { type: string }
+        evidence:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              sourceName: { type: [string, "null"] }
+              content: { type: [string, "null"] }
+        agents:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              name: { type: string }
+              role: { type: string }
+        generatedAt: { type: string }
+      required: [targetType, targetId, title, rationale, confidence, evidence, agents]
+
+    ExplanationResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Explanation"
       required: [data]
