@@ -108,3 +108,26 @@ export type {
   InsertResearchSession,
   ResearchSession,
 } from "./research-sessions";
+
+// ─── AI Agents & Orchestration (PRD §10.7, SRS §5.7 FR-ORC) ─────────────────
+export {
+  agents,
+  insertAgentSchema,
+  selectAgentSchema,
+} from "./agents";
+export type { InsertAgent, Agent } from "./agents";
+
+export {
+  agentTasks,
+  insertAgentTaskSchema,
+  selectAgentTaskSchema,
+} from "./agent-tasks";
+export type { InsertAgentTask, AgentTask } from "./agent-tasks";
+
+// ─── Explainability (SRS §5.10 FR-XAI, UC-04) ───────────────────────────────
+export {
+  explanations,
+  insertExplanationSchema,
+  selectExplanationSchema,
+} from "./explanations";
+export type { InsertExplanation, Explanation } from "./explanations";
