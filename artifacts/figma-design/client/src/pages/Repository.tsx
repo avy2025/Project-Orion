@@ -30,6 +30,7 @@ import {
   ChevronDown,
   Users,
   Zap,
+  type LucideIcon,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ interface Doc {
 
 const KIND_CONFIG: Record<DocKind, {
   label: string; color: string; bg: string; border: string;
-  icon: React.ComponentType<{ size?: number; className?: string }>;
+  icon: LucideIcon;
 }> = {
   "battle-card": { label: "Battle Card",    color: "#DC2626", bg: "#FEF2F2", border: "#FECACA", icon: Sword },
   playbook:      { label: "Playbook",       color: "#8B5CF6", bg: "#FAF5FF", border: "#DDD6FE", icon: BookOpen },

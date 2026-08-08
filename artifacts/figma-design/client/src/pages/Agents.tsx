@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import {
@@ -30,51 +31,64 @@ import {
   Shield,
   ChevronDown,
   Filter,
+  Layers,
+  FileText,
+  Sparkles,
+  type LucideIcon,
 } from "lucide-react";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ─── Api types (mirror GET /agents + GET /agent-tasks) ───────────────────────
 
-type AgentStatus = "running" | "idle" | "error" | "queued" | "paused";
-type AgentKind =
-  | "intelligence"
-  | "synthesis"
-  | "verification"
-  | "signal"
-  | "competitive"
-  | "enrichment"
-  | "news"
-  | "hiring";
+type AgentStatus = "idle" | "running" | "queued" | "paused" | "error";
 
-interface AgentTask {
+type FleetAgent = {
   id: string;
-  description: string;
-  progress: number;
-  eta: string;
-}
-
-interface Agent {
-  id: string;
+  key: string;
   name: string;
-  kind: AgentKind;
-  status: AgentStatus;
+  role: string;
   description: string;
-  currentTask?: AgentTask;
+  status: AgentStatus;
+  currentTask: string | null;
+  progress: number;
+  correlationId: string | null;
+  sources: string[];
+  version: string;
+  cpuPct: number;
+  memoryMb: number;
+  tasksCompleted: number;
   accuracy: number;
   tasksPerHour: number;
-  tasksCompleted: number;
   uptime: number;
-  lastRun: string;
-  sources: string[];
-  memoryMb: number;
-  cpuPct: number;
-  version: string;
-}
+  lastRunAt: string | null;
+  lastError: string | null;
+};
+
+type FleetAgentResponse = { data: FleetAgent[] };
+
+type QueueTask = {
+  id: string;
+  agentId: string;
+  agentKey: string;
+  agentName: string;
+  type: string;
+  description: string;
+  status: string;
+  progress: number;
+  priority: number;
+  correlationId: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  error: string | null;
+};
+
+type QueueResponse = { data: QueueTask[] };
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<AgentStatus, {
   label: string; color: string; bg: string; border: string;
-  icon: React.ComponentType<{ size?: number; className?: string }>;
+  icon: LucideIcon;
   pulse?: boolean;
 }> = {
   running: { label: "Running", color: "#16A34A", bg: "#F0FDF4", border: "#BBF7D0", icon: Play,          pulse: true },
@@ -84,215 +98,30 @@ const STATUS_CONFIG: Record<AgentStatus, {
   paused:  { label: "Paused",  color: "#D97706", bg: "#FFFBEB", border: "#FDE68A", icon: Pause,         pulse: false },
 };
 
-const KIND_CONFIG: Record<AgentKind, { label: string; color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string }> }> = {
-  intelligence: { label: "Intelligence", color: "#8B5CF6", bg: "#FAF5FF", icon: Globe },
-  synthesis:    { label: "Synthesis",    color: "#3B82F6", bg: "#EFF6FF", icon: Database },
-  verification: { label: "Verification", color: "#16A34A", bg: "#F0FDF4", icon: Shield },
-  signal:       { label: "Signal",       color: "#F59E0B", bg: "#FFFBEB", icon: Zap },
-  competitive:  { label: "Competitive",  color: "#EF4444", bg: "#FEF2F2", icon: TrendingUp },
-  enrichment:   { label: "Enrichment",   color: "#0EA5E9", bg: "#F0F9FF", icon: Search },
-  news:         { label: "News",         color: "#EC4899", bg: "#FDF2F8", icon: Activity },
-  hiring:       { label: "Hiring",       color: "#22C55E", bg: "#F0FDF4", icon: BarChart2 },
+// Map fluent agent role labels onto a stable icon/color per key.
+const KIND_CONFIG: Record<string, { label: string; color: string; bg: string; icon: LucideIcon }> = {
+  research:          { label: "Research",      color: "#8B5CF6", bg: "#FAF5FF", icon: Search },
+  web_intelligence:  { label: "Intelligence",  color: "#8B5CF6", bg: "#FAF5FF", icon: Globe },
+  data_synthesis:    { label: "Synthesis",     color: "#3B82F6", bg: "#EFF6FF", icon: Database },
+  fact_verification: { label: "Verification",  color: "#16A34A", bg: "#F0FDF4", icon: Shield },
+  documentation:     { label: "Documentation", color: "#0EA5E9", bg: "#F0F9FF", icon: FileText },
+  personal_assistant:{ label: "Assistant",     color: "#F59E0B", bg: "#FFFBEB", icon: Sparkles },
+  explainability:    { label: "Explainability",color: "#EC4899", bg: "#FDF2F8", icon: Layers },
+  pipeline_signal:   { label: "Signal",        color: "#F59E0B", bg: "#FFFBEB", icon: Zap },
+  competitive:       { label: "Competitive",   color: "#EF4444", bg: "#FEF2F2", icon: TrendingUp },
+  news:              { label: "News",          color: "#EC4899", bg: "#FDF2F8", icon: Activity },
+  hiring:            { label: "Hiring",        color: "#22C55E", bg: "#F0FDF4", icon: BarChart2 },
 };
 
-// ─── Agent data ───────────────────────────────────────────────────────────────
-
-const agents: Agent[] = [
-  {
-    id: "a1",
-    name: "Web Intelligence Agent",
-    kind: "intelligence",
-    status: "running",
-    description: "Crawls LinkedIn, company websites, and press releases to extract structured account intelligence in real time.",
-    currentTask: {
-      id: "t1",
-      description: "Scanning Snowflake Inc. leadership page and recent blog posts for strategic signals",
-      progress: 62,
-      eta: "~4 min",
-    },
-    accuracy: 94,
-    tasksPerHour: 28,
-    tasksCompleted: 1847,
-    uptime: 99.2,
-    lastRun: "Active now",
-    sources: ["LinkedIn", "Company sites", "GitHub"],
-    memoryMb: 312,
-    cpuPct: 18,
-    version: "2.4.1",
-  },
-  {
-    id: "a2",
-    name: "Data Synthesis Agent",
-    kind: "synthesis",
-    status: "running",
-    description: "Aggregates signals from multiple sources into unified account profiles and executive summaries.",
-    currentTask: {
-      id: "t2",
-      description: "Merging Cloudflare product data from G2, SEC filings, and LinkedIn into unified brief",
-      progress: 89,
-      eta: "~1 min",
-    },
-    accuracy: 97,
-    tasksPerHour: 14,
-    tasksCompleted: 924,
-    uptime: 98.7,
-    lastRun: "Active now",
-    sources: ["G2", "SEC EDGAR", "LinkedIn"],
-    memoryMb: 478,
-    cpuPct: 31,
-    version: "3.1.0",
-  },
-  {
-    id: "a3",
-    name: "Fact Verification Agent",
-    kind: "verification",
-    status: "running",
-    description: "Cross-references extracted facts against authoritative sources to assign confidence scores and flag discrepancies.",
-    currentTask: {
-      id: "t3",
-      description: "Cross-checking 8 extracted facts for Databricks funding round against SEC filings",
-      progress: 45,
-      eta: "~7 min",
-    },
-    accuracy: 99,
-    tasksPerHour: 22,
-    tasksCompleted: 3102,
-    uptime: 99.9,
-    lastRun: "Active now",
-    sources: ["SEC EDGAR", "Crunchbase", "PitchBook"],
-    memoryMb: 198,
-    cpuPct: 9,
-    version: "1.8.3",
-  },
-  {
-    id: "a4",
-    name: "Pipeline Signal Agent",
-    kind: "signal",
-    status: "running",
-    description: "Monitors 47 target accounts for buying signals: job posts, tool evaluations, budget approvals, and executive changes.",
-    currentTask: {
-      id: "t4",
-      description: "Monitoring 47 accounts for Databricks evaluation signals across job postings",
-      progress: 78,
-      eta: "~2 min",
-    },
-    accuracy: 88,
-    tasksPerHour: 18,
-    tasksCompleted: 2341,
-    uptime: 97.4,
-    lastRun: "Active now",
-    sources: ["LinkedIn Jobs", "G2", "Greenhouse"],
-    memoryMb: 256,
-    cpuPct: 14,
-    version: "2.0.7",
-  },
-  {
-    id: "a5",
-    name: "Competitive Monitor Agent",
-    kind: "competitive",
-    status: "running",
-    description: "Tracks competitor product updates, pricing changes, and win/loss signals across review platforms and social media.",
-    currentTask: {
-      id: "t5",
-      description: "Scanning Databricks Summit 2025 attendee list for Snowflake account overlap",
-      progress: 33,
-      eta: "~11 min",
-    },
-    accuracy: 86,
-    tasksPerHour: 12,
-    tasksCompleted: 678,
-    uptime: 96.1,
-    lastRun: "Active now",
-    sources: ["G2", "Gartner PR", "Twitter/X"],
-    memoryMb: 344,
-    cpuPct: 22,
-    version: "1.5.2",
-  },
-  {
-    id: "a6",
-    name: "Contact Enrichment Agent",
-    kind: "enrichment",
-    status: "idle",
-    description: "Enriches contact records with current role, email validity, org chart position, and recent activity.",
-    accuracy: 91,
-    tasksPerHour: 35,
-    tasksCompleted: 4521,
-    uptime: 99.1,
-    lastRun: "14 min ago",
-    sources: ["LinkedIn", "Hunter.io", "Clearbit"],
-    memoryMb: 144,
-    cpuPct: 0,
-    version: "2.2.4",
-  },
-  {
-    id: "a7",
-    name: "News Monitor Agent",
-    kind: "news",
-    status: "queued",
-    description: "Scans news feeds, press releases, and trade publications for account-relevant events every 15 minutes.",
-    accuracy: 82,
-    tasksPerHour: 48,
-    tasksCompleted: 7893,
-    uptime: 98.3,
-    lastRun: "2 min ago",
-    sources: ["TechCrunch", "Bloomberg", "PR Newswire"],
-    memoryMb: 88,
-    cpuPct: 0,
-    version: "1.3.9",
-  },
-  {
-    id: "a8",
-    name: "Hiring Trend Agent",
-    kind: "hiring",
-    status: "error",
-    description: "Tracks hiring velocity, role types, and headcount changes across target accounts to infer growth and platform decisions.",
-    accuracy: 85,
-    tasksPerHour: 0,
-    tasksCompleted: 1204,
-    uptime: 91.4,
-    lastRun: "47 min ago",
-    sources: ["LinkedIn Jobs", "Greenhouse", "Lever"],
-    memoryMb: 0,
-    cpuPct: 0,
-    version: "1.1.6",
-  },
-];
-
-// ─── Stats strip ──────────────────────────────────────────────────────────────
-
-const stats = [
-  { label: "Active Agents",   value: "5",      sub: "3 idle/queued",     icon: Bot,       color: "#8B5CF6", bg: "#FAF5FF" },
-  { label: "Tasks Completed", value: "22,510", sub: "All time",           icon: CheckCircle, color: "#16A34A", bg: "#F0FDF4" },
-  { label: "Avg Accuracy",    value: "90%",    sub: "Across all agents", icon: Shield,    color: "#3B82F6", bg: "#EFF6FF" },
-  { label: "Data Points",     value: "847K",   sub: "Processed today",   icon: Database,  color: "#F59E0B", bg: "#FFFBEB" },
-  { label: "Alerts Generated", value: "23",    sub: "Last 24 hours",     icon: Zap,       color: "#EF4444", bg: "#FEF2F2" },
-];
-
-// ─── Agent log lines ──────────────────────────────────────────────────────────
-
-const LOG_LINES = [
-  { time: "09:02:14", level: "INFO",  text: "Task started: Snowflake account scan (web-intelligence)" },
-  { time: "09:01:58", level: "INFO",  text: "847 Databricks G2 reviews ingested (data-synthesis)" },
-  { time: "09:01:33", level: "WARN",  text: "Rate limit hit on LinkedIn Jobs API — retrying in 30s (hiring-trend)" },
-  { time: "09:00:51", level: "INFO",  text: "Fact verified: Databricks $500M Series I at $6.2B (fact-verification)" },
-  { time: "09:00:22", level: "ERROR", text: "Connection timeout on Greenhouse API (hiring-trend)" },
-  { time: "08:59:47", level: "INFO",  text: "Pipeline signal: Stripe Engineering — 3 Databricks job posts detected" },
-  { time: "08:59:01", level: "INFO",  text: "News scan complete: 14 relevant articles found (news-monitor)" },
-];
-
-const LOG_COLOR: Record<string, string> = {
-  INFO: "#22C55E",
-  WARN: "#F59E0B",
-  ERROR: "#EF4444",
-};
+const fallbackKind = { label: "Agent", color: "#6B7280", bg: "#F9FAFB", icon: Bot };
 
 // ─── Agent card ───────────────────────────────────────────────────────────────
 
 function AgentCard({ agent, selected, onClick }: {
-  agent: Agent; selected: boolean; onClick: () => void;
+  agent: FleetAgent; selected: boolean; onClick: () => void;
 }) {
   const st = STATUS_CONFIG[agent.status];
-  const kd = KIND_CONFIG[agent.kind];
+  const kd = KIND_CONFIG[agent.key] ?? fallbackKind;
   const StIcon = st.icon;
   const KdIcon = kd.icon;
 
@@ -349,14 +178,14 @@ function AgentCard({ agent, selected, onClick }: {
               <Loader size={10} className="text-[#8B5CF6] animate-spin" />
               Active task
             </p>
-            <span className="text-[11px] text-[#9CA3AF]">ETA {agent.currentTask.eta}</span>
+            <span className="text-[11px] text-[#9CA3AF]">{agent.progress}%</span>
           </div>
-          <p className="text-[11px] text-[#596374] mb-2 leading-snug">{agent.currentTask.description}</p>
+          <p className="text-[11px] text-[#596374] mb-2 leading-snug">{agent.currentTask}</p>
           <div className="flex items-center gap-2">
             <div className="flex-1 h-1.5 bg-[#E5E7EB] rounded-full overflow-hidden">
-              <div className="h-full rounded-full bg-[#8B5CF6]" style={{ width: `${agent.currentTask.progress}%` }} />
+              <div className="h-full rounded-full bg-[#8B5CF6]" style={{ width: `${agent.progress}%` }} />
             </div>
-            <span className="text-[10px] font-medium text-[#8B5CF6] shrink-0">{agent.currentTask.progress}%</span>
+            <span className="text-[10px] font-medium text-[#8B5CF6] shrink-0">{agent.progress}%</span>
           </div>
         </div>
       )}
@@ -364,7 +193,7 @@ function AgentCard({ agent, selected, onClick }: {
       {agent.status === "error" && (
         <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2 mb-3 flex items-start gap-2">
           <AlertTriangle size={13} className="text-[#DC2626] shrink-0 mt-0.5" />
-          <p className="text-[11px] text-[#DC2626]">Connection timeout on Greenhouse API. Last attempt 47 min ago.</p>
+          <p className="text-[11px] text-[#DC2626]">{agent.lastError || "Agent reported an error on its last task."}</p>
         </div>
       )}
 
@@ -386,7 +215,7 @@ function AgentCard({ agent, selected, onClick }: {
       {/* Footer */}
       <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[#F3F4F6]">
         <span className="text-[11px] text-[#9CA3AF] flex items-center gap-1">
-          <Clock size={10} /> {agent.lastRun}
+          <Clock size={10} /> {agent.lastRunAt ? new Date(agent.lastRunAt).toLocaleString() : "Never run"}
         </span>
         <div className="flex items-center gap-1.5">
           {agent.sources.slice(0, 2).map((s) => (
@@ -408,12 +237,23 @@ type StatusTab = typeof STATUS_TABS[number];
 
 export default function Agents() {
   const [activeTab, setActiveTab] = useState<StatusTab>("All");
-  const [selectedId, setSelectedId] = useState<string>("a1");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const selected = agents.find((a) => a.id === selectedId)!;
-  const kd = KIND_CONFIG[selected.kind];
-  const st = STATUS_CONFIG[selected.status];
-  const KdIcon = kd.icon;
+  // ── Live fleet + task queue (FR-ORC-01) ────────────────────────────────────
+  const fleetQuery = useQuery<FleetAgentResponse, Error>({
+    queryKey: ["/api/agents"],
+    refetchInterval: 3000,
+  });
+  const queueQuery = useQuery<QueueResponse, Error>({
+    queryKey: ["/api/agent-tasks"],
+    refetchInterval: 3000,
+  });
+
+  const agents = fleetQuery.data?.data ?? [];
+  const tasks = queueQuery.data?.data ?? [];
+
+  const selectedId_ = selectedId ?? agents[0]?.id ?? null;
+  const selected = agents.find((a) => a.id === selectedId_) ?? null;
 
   const filtered = agents.filter((a) => {
     if (activeTab === "All") return true;
@@ -430,6 +270,28 @@ export default function Agents() {
     if (tab === "Error") return agents.filter((a) => a.status === "error").length;
     return 0;
   };
+
+  // ── Stats strip (live) ─────────────────────────────────────────────────────
+  const runningCount = agents.filter((a) => a.status === "running").length;
+  const totalTasks = agents.reduce((s, a) => s + a.tasksCompleted, 0);
+  const avgAccuracy = agents.length
+    ? Math.round(agents.reduce((s, a) => s + a.accuracy, 0) / agents.length)
+    : 0;
+  const activeTasks = tasks.filter((t) => t.status === "running" || t.status === "queued").length;
+  const errorCount = agents.filter((a) => a.status === "error").length;
+
+  const stats = [
+    { label: "Active Agents",   value: String(runningCount),            sub: `${agents.length - runningCount} idle/queued`, icon: Bot,        color: "#8B5CF6", bg: "#FAF5FF" },
+    { label: "Tasks Completed", value: totalTasks.toLocaleString(),      sub: "All time",                                 icon: CheckCircle, color: "#16A34A", bg: "#F0FDF4" },
+    { label: "Avg Accuracy",    value: `${avgAccuracy}%`,                sub: "Across all agents",                          icon: Shield,      color: "#3B82F6", bg: "#EFF6FF" },
+    { label: "Active Tasks",    value: String(activeTasks),              sub: "In the queue",                              icon: Database,    color: "#F59E0B", bg: "#FFFBEB" },
+    { label: "Errors",          value: String(errorCount),               sub: "Last run",                                  icon: Zap,         color: "#EF4444", bg: "#FEF2F2" },
+  ];
+
+  const loading = fleetQuery.isLoading;
+  const kd = selected ? (KIND_CONFIG[selected.key] ?? fallbackKind) : fallbackKind;
+  const st = selected ? STATUS_CONFIG[selected.status] : STATUS_CONFIG.idle;
+  const KdIcon = kd.icon;
 
   return (
     <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
@@ -449,10 +311,16 @@ export default function Agents() {
                 </div>
                 <h1 className="text-[22px] font-semibold text-[#111827] leading-tight tracking-tight flex items-center gap-2">
                   AI Agent Fleet
-                  <span className="text-[12px] font-medium bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0] rounded-full px-2.5 py-0.5 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse inline-block" />
-                    5 running
-                  </span>
+                  {runningCount > 0 ? (
+                    <span className="text-[12px] font-medium bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0] rounded-full px-2.5 py-0.5 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse inline-block" />
+                      {runningCount} running
+                    </span>
+                  ) : (
+                    <span className="text-[12px] font-medium bg-[#F9FAFB] text-[#6B7280] border border-[#E5E7EB] rounded-full px-2.5 py-0.5">
+                      {agents.length} agents idle
+                    </span>
+                  )}
                 </h1>
                 <p className="text-[13px] text-[#596374] mt-0.5">
                   Autonomous AI agents collecting, synthesising, and verifying account intelligence
@@ -524,16 +392,26 @@ export default function Agents() {
                 </div>
 
                 {/* Agent cards grid */}
+                {loading ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-[12px] text-[#9CA3AF]">
+                    <Loader size={14} className="animate-spin text-[#8B5CF6]" /> Loading agent fleet…
+                  </div>
+                ) : filtered.length === 0 ? (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] px-4 py-10 text-center text-[12px] text-[#9CA3AF]">
+                    No agents match this filter. Run a research investigation to see orchestrated activity.
+                  </div>
+                ) : (
                 <div className="grid grid-cols-2 gap-3">
                   {filtered.map((a) => (
                     <AgentCard
                       key={a.id}
                       agent={a}
-                      selected={selectedId === a.id}
+                      selected={selectedId_ === a.id}
                       onClick={() => setSelectedId(a.id)}
                     />
                   ))}
                 </div>
+                )}
               </div>
 
               {/* ── Right panel ── */}
@@ -552,7 +430,11 @@ export default function Agents() {
                     </div>
                   </div>
                   <div className="p-4">
-                    <div className="flex items-center gap-3 mb-4">
+                    {!selected ? (
+                      <p className="text-[11px] text-[#9CA3AF]">Select an agent to view details.</p>
+                    ) : (
+                      <>
+                      <div className="flex items-center gap-3 mb-4">
                       <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: kd.bg }}>
                         <KdIcon size={22} style={{ color: kd.color }} />
                       </div>
@@ -642,6 +524,8 @@ export default function Agents() {
                         <ArrowUpRight size={12} /> View logs
                       </button>
                     </div>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -649,44 +533,54 @@ export default function Agents() {
                 <div className="bg-white border border-[#E5E7EB] rounded-[12px] shadow-[0px_2px_4px_rgba(0,0,0,0.02)] overflow-hidden">
                   <div className="bg-[#FAFAFA] border-b border-[#E5E7EB] px-4 py-3 flex items-center justify-between">
                     <span className="text-[11px] font-medium uppercase tracking-[0.44px] text-[#596374]">Task Queue</span>
-                    <span className="text-[11px] text-[#9CA3AF]">4 pending</span>
+                    <span className="text-[11px] text-[#9CA3AF]">{tasks.filter((t) => t.status === "running" || t.status === "queued").length} pending</span>
                   </div>
+                  {tasks.length === 0 ? (
+                    <div className="px-4 py-6 text-[11px] text-[#9CA3AF] text-center">No agent tasks in the queue yet. Run a research investigation to see orchestrated tasks.</div>
+                  ) : (
                   <div className="divide-y divide-[#F3F4F6]">
-                    {[
-                      { name: "Figma account re-scan",         agent: "Web Intelligence", eta: "~6 min",  priority: "HIGH" },
-                      { name: "NVIDIA contact enrichment",     agent: "Enrichment",       eta: "~9 min",  priority: "MED" },
-                      { name: "G2 review batch ingest",        agent: "Data Synthesis",   eta: "~12 min", priority: "MED" },
-                      { name: "Salesforce hiring trend scan",  agent: "Hiring Trend",     eta: "~18 min", priority: "LOW" },
-                    ].map(({ name, agent, eta, priority }) => (
-                      <div key={name} className="px-4 py-2.5 hover:bg-[#FAFAFA] transition-colors cursor-pointer">
+                    {tasks.slice(0, 6).map((t) => {
+                      const priorityLabel = t.priority >= 5 ? "HIGH" : t.priority >= 3 ? "MED" : "LOW";
+                      return (
+                      <div key={t.id} className="px-4 py-2.5 hover:bg-[#FAFAFA] transition-colors cursor-pointer">
                         <div className="flex items-start justify-between gap-2 mb-0.5">
-                          <p className="text-[12px] font-medium text-[#111827] leading-snug">{name}</p>
+                          <p className="text-[12px] font-medium text-[#111827] leading-snug">{t.description}</p>
                           <span className={`text-[9px] font-semibold rounded px-1.5 py-0.5 shrink-0 ${
-                            priority === "HIGH" ? "bg-[#FEF2F2] text-[#DC2626]" :
-                            priority === "MED"  ? "bg-[#EFF6FF] text-[#2563EB]" :
+                            priorityLabel === "HIGH" ? "bg-[#FEF2F2] text-[#DC2626]" :
+                            priorityLabel === "MED"  ? "bg-[#EFF6FF] text-[#2563EB]" :
                                                   "bg-[#F9FAFB] text-[#6B7280]"
-                          }`}>{priority}</span>
+                          }`}>{priorityLabel}</span>
                         </div>
-                        <p className="text-[10px] text-[#9CA3AF]">{agent} · ETA {eta}</p>
+                        <p className="text-[10px] text-[#9CA3AF]">{t.agentName} · {t.status}{t.progress > 0 ? ` · ${t.progress}%` : ""}</p>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                  )}
                 </div>
 
-                {/* System log */}
+                {/* System log (derived from the structured task queue) */}
                 <div className="bg-white border border-[#E5E7EB] rounded-[12px] shadow-[0px_2px_4px_rgba(0,0,0,0.02)] overflow-hidden">
                   <div className="bg-[#FAFAFA] border-b border-[#E5E7EB] px-4 py-3 flex items-center justify-between">
-                    <span className="text-[11px] font-medium uppercase tracking-[0.44px] text-[#596374]">System Log</span>
-                    <button className="text-[11px] text-[#3B82F6]">Full log →</button>
+                    <span className="text-[11px] font-medium uppercase tracking-[0.44px] text-[#596374]">Agent Activity Log</span>
+                    <span className="text-[11px] text-[#9CA3AF]">{tasks.length} tasks</span>
                   </div>
                   <div className="bg-[#0F1117] rounded-b-[12px] p-3 space-y-1.5 font-mono">
-                    {LOG_LINES.map(({ time, level, text }) => (
-                      <div key={time + text} className="flex items-start gap-2 text-[10px] leading-relaxed">
-                        <span className="text-[#4B5563] shrink-0">{time}</span>
-                        <span className="shrink-0 font-bold" style={{ color: LOG_COLOR[level] }}>{level}</span>
-                        <span className="text-[#9CA3AF]">{text}</span>
-                      </div>
-                    ))}
+                    {tasks.slice(0, 8).map((t) => {
+                      const level = t.status === "error" ? "ERROR" : t.status === "running" || t.status === "queued" ? "INFO" : "DONE";
+                      const color = level === "ERROR" ? "#EF4444" : level === "INFO" ? "#22C55E" : "#3B82F6";
+                      const time = t.startedAt ? new Date(t.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : new Date(t.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+                      return (
+                        <div key={t.id} className="flex items-start gap-2 text-[10px] leading-relaxed">
+                          <span className="text-[#4B5563] shrink-0">{time}</span>
+                          <span className="shrink-0 font-bold" style={{ color: level === "ERROR" ? "#EF4444" : level === "INFO" ? "#22C55E" : "#3B82F6" }}>{level}</span>
+                          <span className="text-[#9CA3AF]">{t.agentName}: {t.description}{t.error ? ` — ${t.error}` : ""}</span>
+                        </div>
+                      );
+                    })}
+                    {tasks.length === 0 && (
+                      <div className="text-[10px] text-[#4B5563]">No agent activity yet.</div>
+                    )}
                   </div>
                 </div>
 

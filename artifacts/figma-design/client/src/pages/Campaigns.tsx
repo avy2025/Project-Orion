@@ -26,6 +26,7 @@ import {
   MessageSquare,
   Calendar,
   ChevronDown,
+  type LucideIcon,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ interface Campaign {
 
 // ─── Config maps ─────────────────────────────────────────────────────────────
 
-const STATUS_CONFIG: Record<CampaignStatus, { label: string; color: string; bg: string; border: string; icon: React.ComponentType<{ size?: number; className?: string }> }> = {
+const STATUS_CONFIG: Record<CampaignStatus, { label: string; color: string; bg: string; border: string; icon: LucideIcon }> = {
   active:    { label: "Active",    color: "#16A34A", bg: "#F0FDF4", border: "#BBF7D0", icon: Play },
   paused:    { label: "Paused",    color: "#D97706", bg: "#FFFBEB", border: "#FDE68A", icon: Pause },
   draft:     { label: "Draft",     color: "#6B7280", bg: "#F9FAFB", border: "#E5E7EB", icon: Edit3 },

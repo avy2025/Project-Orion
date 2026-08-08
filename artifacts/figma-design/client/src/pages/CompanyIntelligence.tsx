@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { apiRequest } from "@/lib/queryClient";
 import { toast } from "@/hooks/use-toast";
+import { WhyButton } from "@/components/ai/WhyExplainer";
 import {
   Building2,
   Globe,
@@ -725,6 +726,7 @@ export default function CompanyIntelligence() {
                       <Sparkles size={15} className="text-indigo-400" />
                       <span className="text-[13px] font-semibold text-white">AI Summary</span>
                     </div>
+                    <WhyButton targetType="company_intelligence" targetId={COMPANY_ID} label="Why?" size="xs" />
                   </div>
                   <div className="p-5">
                     <p className="text-[14px] font-semibold text-white leading-snug mb-4">{profile.aiSummary.headline}</p>

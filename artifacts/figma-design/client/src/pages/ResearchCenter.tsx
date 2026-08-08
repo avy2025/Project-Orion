@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import { apiRequest } from "@/lib/queryClient";
 import { toast } from "@/hooks/use-toast";
+import { WhyButton } from "@/components/ai/WhyExplainer";
 import {
   Sparkles,
   Send,
@@ -572,7 +573,7 @@ export default function ResearchCenter() {
                                   <span className="text-[10px] text-[#596374]">{result.confidence}% confident</span>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                  {!result.approved && !result.rejected && (
+                                  <WhyButton targetType="research_finding" targetId={result.id} label="Why?" size="xs" />{!result.approved && !result.rejected && (
                                     <>
                                       <button
                                         onClick={() => approveMutation.mutate(result.id)}
