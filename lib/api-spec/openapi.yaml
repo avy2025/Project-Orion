@@ -23,6 +23,8 @@ tags:
     description: Audit trail operations (FR-SEC-03)
   - name: research
     description: Research Center operations (PRD §10.3, SRS §5.3 FR-RC)
+  - name: campaigns
+    description: Outreach & Campaign Intelligence operations (PRD §10.6, SRS §5.6 FR-OUT, UC-02)
 
 paths:
   /healthz:
@@ -720,6 +722,346 @@ paths:
           description: No explanation recorded for this target
         "403":
           description: Insufficient permissions (explainability:view)
+
+  /campaigns:
+    get:
+      operationId: listCampaigns
+      tags: [campaigns]
+      summary: List outreach campaigns with aggregated engagement (PRD §10.6)
+      description: Returns every campaign with its enrolled/sent/engaged metrics, open/reply rates, days running, AI Performance Score, and pending-approval count for the dashboard.
+      responses:
+        "200":
+          description: Campaign list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignListResponse"
+        "403":
+          description: Insufficient permissions (outreach:view)
+    post:
+      operationId: createCampaign
+      tags: [campaigns]
+      summary: Create an outreach campaign (FR-OUT-01)
+      description: Creates a draft campaign, optionally enrolling the given contacts as recipients.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCampaignRequest"
+      responses:
+        "201":
+          description: Campaign created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignResponse"
+        "403":
+          description: Insufficient permissions (outreach:create)
+
+  /campaigns/{id}:
+    get:
+      operationId: getCampaign
+      tags: [campaigns]
+      summary: Get a campaign with aggregated engagement
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Campaign detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignResponse"
+        "404":
+          description: Campaign not found
+
+  /campaigns/{id}/status:
+    patch:
+      operationId: updateCampaignStatus
+      tags: [campaigns]
+      summary: Update campaign lifecycle (draft/active/paused/completed)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [draft, active, paused, completed]
+              required: [status]
+      responses:
+        "200":
+          description: Campaign updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignResponse"
+
+  /campaigns/{id}/recipients:
+    get:
+      operationId: listCampaignRecipients
+      tags: [campaigns]
+      summary: List enrolled recipients with contact + company enrichment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Recipient list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipientListResponse"
+    post:
+      operationId: enrollCampaignRecipients
+      tags: [campaigns]
+      summary: Enroll contacts into a campaign
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contactIds:
+                  type: array
+                  items: { type: string }
+              required: [contactIds]
+      responses:
+        "201":
+          description: Recipients enrolled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      added: { type: integer }
+                      status: { type: string }
+
+  /campaigns/{id}/generate:
+    post:
+      operationId: generateCampaignDrafts
+      tags: [campaigns]
+      summary: Generate personalized AI drafts for every enrolled recipient (FR-OUT-01)
+      description: The Email Agent personalizes each draft from approved Knowledge Facts (also visible in the Agent Fleet UI). Optional subject/body override is used verbatim and still recorded with its fact map.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject: { type: string }
+                body: { type: string }
+      responses:
+        "201":
+          description: Drafts generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      generated: { type: integer }
+
+  /campaigns/{id}/outreach:
+    get:
+      operationId: listOutreachMessages
+      tags: [campaigns]
+      summary: List outreach messages for a campaign (approval-state filterable)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [draft, pending_approval, approved, rejected, sent]
+      responses:
+        "200":
+          description: Message list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutreachMessageListResponse"
+
+  /campaigns/{id}/messages/{messageId}/approve:
+    post:
+      operationId: approveOutreachMessage
+      tags: [campaigns]
+      summary: Approve an AI draft before it can be sent (FR-OUT-02)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Message approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutreachMessageResponse"
+
+  /campaigns/{id}/messages/{messageId}/reject:
+    post:
+      operationId: rejectOutreachMessage
+      tags: [campaigns]
+      summary: Reject an AI draft (it stays stored, marked rejected)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Message rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutreachMessageResponse"
+
+  /campaigns/{id}/messages/{messageId}/send:
+    post:
+      operationId: sendOutreachMessage
+      tags: [campaigns]
+      summary: Send an approved message (records a Communication Timeline event)
+      description: v1 has no real email integration — sending marks the message sent, stamps sentAt, steps the recipient forward, and appends a sales_engagement Timeline event (UC-02). Enforces approval gate + opt-out halt.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutreachMessageResponse"
+        "400":
+          description: Message not approved or recipient opted out
+
+  /campaigns/{id}/messages/{messageId}/opt-out:
+    post:
+      operationId: optOutRecipient
+      tags: [campaigns]
+      summary: Opt a recipient out on this channel (UC-02 F2)
+      description: Halts all further outreach for the recipient on this channel — pending drafts are rejected.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Recipient opted out
+
+  /campaigns/{id}/messages/{messageId}/engagement:
+    post:
+      operationId: recordEngagement
+      tags: [campaigns]
+      summary: Record an engagement outcome (reply/meeting/open/click) (UC-02 step 7)
+      description: A reply also writes a Knowledge Fact + Timeline event; a meeting books a Timeline event; open/click update the recipient only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [reply, meeting_booked, open, click]
+                snippet: { type: string }
+                detail: { type: string }
+              required: [type]
+      responses:
+        "200":
+          description: Engagement recorded
+
+  /campaigns/{id}/follow-up/evaluate:
+    post:
+      operationId: evaluateCampaignFollowUps
+      tags: [campaigns]
+      summary: Evaluate recipients and generate follow-up recommendations (FR-OUT-04)
+      description: The Follow-Up Agent recommends follow-up drafts (same approval gate), escalations for engaged prospects, or stops for opted-out/saturated recipients.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Follow-up recommendations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowUpListResponse"
 
 
 components:
@@ -1735,4 +2077,167 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/Explanation"
+      required: [data]
+
+    Campaign:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status:
+          type: string
+          enum: [draft, active, paused, completed]
+        channelType:
+          type: string
+          enum: [email, linkedin, abm, multi-channel]
+        segment: { type: ["string", "null"] }
+        objective: { type: ["string", "null"] }
+        targetAccounts: { type: integer }
+        enrolled: { type: integer }
+        sent: { type: integer }
+        opens: { type: integer }
+        replies: { type: integer }
+        meetings: { type: integer }
+        openRate: { type: integer }
+        replyRate: { type: integer }
+        startDate: { type: ["string", "null"] }
+        daysRunning: { type: integer }
+        aiScore: { type: integer }
+        pendingApproval: { type: integer }
+        createdBy: { type: ["string", "null"] }
+      required: [id, name]
+
+    CampaignListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Campaign"
+      required: [data]
+
+    CampaignResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Campaign"
+      required: [data]
+
+    CreateCampaignRequest:
+      type: object
+      properties:
+        name: { type: string }
+        segment: { type: ["string", "null"] }
+        objective: { type: ["string", "null"] }
+        channelType:
+          type: string
+          enum: [email, linkedin, abm, multi-channel]
+        status:
+          type: string
+          enum: [draft, active, paused, completed]
+        contactIds:
+          type: array
+          items: { type: string }
+      required: [name]
+
+    Recipient:
+      type: object
+      properties:
+        id: { type: string }
+        contactId: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: ["string", "null"] }
+        jobTitle: { type: ["string", "null"] }
+        companyName: { type: ["string", "null"] }
+        status: { type: string }
+        step: { type: integer }
+        lastChannel: { type: ["string", "null"] }
+        lastEngagedAt: { type: ["string", "null"] }
+        optedOutAt: { type: ["string", "null"] }
+      required: [id, contactId]
+
+    RecipientListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Recipient"
+      required: [data]
+
+    PersonalizationElement:
+      type: object
+      properties:
+        factId: { type: string }
+        factLabel: { type: string }
+        factValue: { type: string }
+        category: { type: string }
+        section: { type: string }
+      required: [factId, factLabel]
+
+    OutreachMessage:
+      type: object
+      properties:
+        id: { type: string }
+        campaignId: { type: string }
+        recipientId: { type: string }
+        contactId: { type: string }
+        contactName: { type: string }
+        jobTitle: { type: ["string", "null"] }
+        companyName: { type: ["string", "null"] }
+        channel: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        aiGenerated: { type: boolean }
+        approvalState:
+          type: string
+          enum: [draft, pending_approval, approved, rejected, sent]
+        isFollowUp: { type: boolean }
+        followUpStep: { type: integer }
+        confidenceScore: { type: ["number", "null"] }
+        rationale: { type: ["string", "null"] }
+        personalization:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalizationElement"
+        sentAt: { type: ["string", "null"] }
+        repliedAt: { type: ["string", "null"] }
+        replySnippet: { type: ["string", "null"] }
+      required: [id, subject, body]
+
+    OutreachMessageListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutreachMessage"
+      required: [data]
+
+    OutreachMessageResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/OutreachMessage"
+      required: [data]
+
+    FollowUpRecommendation:
+      type: object
+      properties:
+        message:
+          $ref: "#/components/schemas/OutreachMessage"
+        recommendation:
+          type: string
+          enum: [continue, follow_up, escalate, stop]
+        reason: { type: string }
+      required: [message, recommendation, reason]
+
+    FollowUpListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/FollowUpRecommendation"
       required: [data]
