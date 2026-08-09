@@ -79,6 +79,26 @@ export const AGENT_DEFINITIONS: AgentDefinition[] = [
     scope: "knowledge:read,knowledge:create,evidence:create".split(","),
     version: "1.8.3",
   },
+  {
+    key: "email",
+    name: "Email Agent",
+    role: "Drafts personalized outreach grounded in account intelligence",
+    description:
+      "Drafts personalized outreach using company summary, recent timeline events, buying signals, and prior interactions. Every draft carries a personalization rationale and confidence score (FR-OUT-01).",
+    sources: ["Knowledge Repository", "Company Intelligence", "Timeline"],
+    scope: "outreach:create,knowledge:view,timeline:view".split(","),
+    version: "1.1.0",
+  },
+  {
+    key: "follow_up",
+    name: "Follow-Up Agent",
+    role: "Monitors engagement and recommends next outreach actions",
+    description:
+      "Monitors active campaigns and, based on prospect behaviour (no reply after N days, opens, replies), recommends continuing or adjusting outreach. Suggestions always pass the human-approval gate (FR-OUT-04).",
+    sources: ["Outreach Messages", "Communication Timeline"],
+    scope: "outreach:create,knowledge:view,timeline:view".split(","),
+    version: "1.1.0",
+  },
 ];
 
 export function getAgentDefinition(key: AgentKey): AgentDefinition | undefined {

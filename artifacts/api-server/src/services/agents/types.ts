@@ -17,7 +17,9 @@ export type AgentKey =
   | "explainability"
   | "web_intelligence"
   | "data_synthesis"
-  | "fact_verification";
+  | "fact_verification"
+  | "email"
+  | "follow_up";
 
 export type AgentStatus = "idle" | "running" | "queued" | "paused" | "error";
 
