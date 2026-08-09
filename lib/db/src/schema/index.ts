@@ -159,3 +159,11 @@ export type {
   InsertOutreachMessage,
   OutreachMessage,
 } from "./outreach-messages";
+
+// ─── Notifications (PRD §10.12, SRS §5.12 FR-NOT) ────────────────────────────
+export {
+  notifications,
+  insertNotificationSchema,
+  selectNotificationSchema,
+} from "./notifications";
+export type { InsertNotification, Notification } from "./notifications";
