@@ -131,3 +131,31 @@ export {
   selectExplanationSchema,
 } from "./explanations";
 export type { InsertExplanation, Explanation } from "./explanations";
+
+// ─── Outreach & Campaign Intelligence (PRD §10.6, SRS §5.6 FR-OUT) ──────────
+export {
+  campaigns,
+  insertCampaignSchema,
+  selectCampaignSchema,
+} from "./campaigns";
+export type { InsertCampaign, Campaign } from "./campaigns";
+
+export {
+  campaignRecipients,
+  insertCampaignRecipientSchema,
+  selectCampaignRecipientSchema,
+} from "./campaign-recipients";
+export type {
+  InsertCampaignRecipient,
+  CampaignRecipient,
+} from "./campaign-recipients";
+
+export {
+  outreachMessages,
+  insertOutreachMessageSchema,
+  selectOutreachMessageSchema,
+} from "./outreach-messages";
+export type {
+  InsertOutreachMessage,
+  OutreachMessage,
+} from "./outreach-messages";
