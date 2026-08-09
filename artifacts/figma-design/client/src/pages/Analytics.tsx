@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
 import {
@@ -10,15 +12,14 @@ import {
   Target,
   Award,
   Users,
-  BarChart2,
   ArrowUpRight,
   ChevronDown,
   Building2,
   Zap,
   CheckCircle,
-  XCircle,
   Clock,
   AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import {
   AreaChart,
@@ -30,87 +31,59 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  LineChart,
-  Line,
   PieChart,
   Pie,
   Cell,
 } from "recharts";
 
-// ─── Revenue trend data ───────────────────────────────────────────────────────
+// ─── API types (mirror lib/api-spec dashboard payload) ──────────────────────
 
-const revenueData = [
-  { month: "Feb", pipeline: 28.4, closed: 8.2 },
-  { month: "Mar", pipeline: 31.7, closed: 9.8 },
-  { month: "Apr", pipeline: 35.2, closed: 11.4 },
-  { month: "May", pipeline: 38.9, closed: 10.9 },
-  { month: "Jun", pipeline: 41.3, closed: 13.7 },
-  { month: "Jul", pipeline: 44.8, closed: 15.2 },
-  { month: "Aug", pipeline: 47.2, closed: 16.1 },
-];
+interface FunnelStage {
+  stage: string;
+  count: number;
+  value: number | null;
+  estimated: boolean;
+  pct: number;
+}
 
-// ─── Win/loss by competitor ───────────────────────────────────────────────────
+interface MetricCard {
+  label: string;
+  value: number;
+  display: string;
+  sub: string;
+  icon: string;
+  up: boolean;
+  estimated: boolean;
+}
 
-const winLossData = [
-  { name: "Databricks", wins: 14, losses: 6,  winRate: 70 },
-  { name: "AWS Redshift", wins: 18, losses: 4, winRate: 82 },
-  { name: "BigQuery",   wins: 11, losses: 7,  winRate: 61 },
-  { name: "Redpanda",   wins: 8,  losses: 2,  winRate: 80 },
-  { name: "Confluent",  wins: 6,  losses: 3,  winRate: 67 },
-];
+interface AccountRow {
+  name: string;
+  stage: string;
+  value: number;
+  signals: number;
+  score: number;
+  trend: "up" | "down";
+}
 
-// ─── Signal-to-close latency ──────────────────────────────────────────────────
+interface DashboardOverview {
+  asOf: string;
+  funnel: FunnelStage[];
+  metrics: MetricCard[];
+  revenueTrend: { month: string; pipeline: number; closed: number }[];
+  winLoss: { name: string; wins: number; losses: number; winRate: number }[];
+  signalTrend: { month: string; signals: number; converted: number }[];
+  signalLatency: { signal: string; days: number; deals: number }[];
+  sourceAttribution: { name: string; value: number; pct: number; color: string }[];
+  topAccounts: AccountRow[];
+  activity: { label: string; value: number; icon: string; color: string }[];
+  counters: Record<string, number>;
+}
 
-const signalCloseData = [
-  { signal: "Hiring surge",   days: 42, deals: 14, color: "#22C55E" },
-  { signal: "Exec change",    days: 31, deals: 9,  color: "#3B82F6" },
-  { signal: "Budget unlock",  days: 18, deals: 22, color: "#8B5CF6" },
-  { signal: "Tool eval",      days: 67, deals: 7,  color: "#F59E0B" },
-  { signal: "Funding round",  days: 55, deals: 5,  color: "#EC4899" },
-];
+interface DashboardResponse {
+  data: DashboardOverview;
+}
 
-// ─── Pipeline funnel ──────────────────────────────────────────────────────────
-
-const funnelStages = [
-  { stage: "Target",     count: 247, value: "$47.2M",  color: "#111827", pct: 100 },
-  { stage: "Engaged",    count: 134, value: "$28.1M",  color: "#3B82F6", pct: 54  },
-  { stage: "Discovery",  count: 78,  value: "$19.4M",  color: "#8B5CF6", pct: 32  },
-  { stage: "POC / Trial", count: 34, value: "$11.2M",  color: "#F59E0B", pct: 14  },
-  { stage: "Negotiation", count: 12, value: "$5.8M",   color: "#16A34A", pct: 5   },
-  { stage: "Closed Won",  count: 7,  value: "$2.4M",   color: "#16A34A", pct: 3   },
-];
-
-// ─── Monthly signal counts ────────────────────────────────────────────────────
-
-const signalData = [
-  { month: "Feb", signals: 34, converted: 8 },
-  { month: "Mar", signals: 41, converted: 11 },
-  { month: "Apr", signals: 56, converted: 16 },
-  { month: "May", signals: 48, converted: 13 },
-  { month: "Jun", signals: 72, converted: 21 },
-  { month: "Jul", signals: 89, converted: 28 },
-];
-
-// ─── Source attribution ───────────────────────────────────────────────────────
-
-const sourceData = [
-  { name: "LinkedIn",   value: 34, color: "#3B82F6" },
-  { name: "G2 Reviews", value: 22, color: "#8B5CF6" },
-  { name: "SEC EDGAR",  value: 18, color: "#F59E0B" },
-  { name: "Job Boards", value: 16, color: "#22C55E" },
-  { name: "Other",      value: 10, color: "#D1D5DB" },
-];
-
-// ─── Top accounts table ───────────────────────────────────────────────────────
-
-const topAccounts = [
-  { name: "Snowflake Inc.",    stage: "Negotiation", value: "$420K", signals: 9,  score: 91, trend: "up"   },
-  { name: "Stripe Engineering", stage: "POC / Trial", value: "$280K", signals: 6, score: 74, trend: "down" },
-  { name: "Cloudflare",        stage: "Discovery",   value: "$195K", signals: 5,  score: 68, trend: "up"   },
-  { name: "Figma",             stage: "POC / Trial", value: "$640K", signals: 4,  score: 88, trend: "up"   },
-  { name: "NVIDIA",            stage: "Engaged",     value: "$310K", signals: 4,  score: 82, trend: "up"   },
-  { name: "Salesforce",        stage: "Discovery",   value: "$175K", signals: 3,  score: 61, trend: "down" },
-];
+// ─── Presentation helpers ─────────────────────────────────────────────────────
 
 const STAGE_COLOR: Record<string, string> = {
   "Closed Won":   "#16A34A",
@@ -121,15 +94,28 @@ const STAGE_COLOR: Record<string, string> = {
   "Target":       "#6B7280",
 };
 
-// ─── Stats strip ──────────────────────────────────────────────────────────────
+const METRIC_STYLE: Record<string, { icon: typeof DollarSign; color: string; bg: string }> = {
+  "Total Pipeline":  { icon: DollarSign,  color: "#16A34A", bg: "#F0FDF4" },
+  "Win Rate":        { icon: Award,       color: "#8B5CF6", bg: "#FAF5FF" },
+  "Avg Deal Size":   { icon: Target,      color: "#3B82F6", bg: "#EFF6FF" },
+  "Sales Cycle":     { icon: Clock,       color: "#F59E0B", bg: "#FFFBEB" },
+  "Signal Coverage": { icon: Zap,         color: "#EF4444", bg: "#FEF2F2" },
+};
 
-const stats = [
-  { label: "Total Pipeline",  value: "$47.2M", sub: "↑ 12% vs last mo", icon: DollarSign,  color: "#16A34A", bg: "#F0FDF4", up: true },
-  { label: "Win Rate",        value: "72%",    sub: "↑ 4pt vs last Q",  icon: Award,       color: "#8B5CF6", bg: "#FAF5FF", up: true },
-  { label: "Avg Deal Size",   value: "$340K",  sub: "↑ 8% vs last Q",   icon: Target,      color: "#3B82F6", bg: "#EFF6FF", up: true },
-  { label: "Sales Cycle",     value: "42 days", sub: "↓ 6d vs last Q",  icon: Clock,       color: "#F59E0B", bg: "#FFFBEB", up: true },
-  { label: "Signal Coverage", value: "89%",    sub: "Of target accounts", icon: Zap,        color: "#EF4444", bg: "#FEF2F2", up: true },
-];
+const LATENCY_COLORS = ["#22C55E", "#3B82F6", "#8B5CF6", "#F59E0B", "#EC4899"];
+
+function fmtMoney(v: number): string {
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000) return `$${Math.round(v / 1_000)}K`;
+  return `$${v}`;
+}
+
+function quarterLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Live data";
+  const q = Math.floor(d.getMonth() / 3) + 1;
+  return `Q${q} ${d.getFullYear()}`;
+}
 
 // ─── Custom tooltip ───────────────────────────────────────────────────────────
 
@@ -139,7 +125,7 @@ function ChartTooltip({ active, payload, label }: any) {
     <div className="bg-white border border-[#E5E7EB] rounded-lg shadow-lg px-3 py-2 text-[12px]">
       <p className="font-semibold text-[#111827] mb-1">{label}</p>
       {payload.map((p: any) => (
-        <p key={p.dataKey} style={{ color: p.color }}>{p.name}: {typeof p.value === "number" && p.value > 100 ? p.value : p.value}{p.dataKey === "pipeline" || p.dataKey === "closed" ? "M" : ""}</p>
+        <p key={p.dataKey} style={{ color: p.color }}>{p.name}: {p.value}</p>
       ))}
     </div>
   );
@@ -164,6 +150,76 @@ function Card({ title, action, children, className = "" }: {
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 export default function Analytics() {
+  const { data, isLoading, isError, refetch } = useQuery<DashboardResponse, Error>({
+    queryKey: ["/api/analytics/dashboard"],
+    refetchInterval: 30_000,
+  });
+
+  const overview = data?.data;
+
+  // Derived chart data (empty-safe so the layout renders before the first fetch).
+  const {
+    revenueData,
+    winLossData,
+    signalCloseData,
+    funnelStages,
+    signalData,
+    sourceData,
+    topAccounts,
+    stats,
+    activityRows,
+    recommendations,
+  } = useMemo(() => {
+    if (!overview) {
+      return {
+        revenueData: [], winLossData: [], signalCloseData: [], funnelStages: [],
+        signalData: [], sourceData: [], topAccounts: [], stats: [],
+        activityRows: [], recommendations: [] as { text: string; icon: typeof AlertTriangle; color: string; urgent: boolean }[],
+      };
+    }
+    const revenueData = overview.revenueTrend.map(({ month, pipeline, closed }) => ({ month, pipeline, closed }));
+    const winLossData = overview.winLoss;
+    const signalCloseData = overview.signalLatency.map(({ signal, days, deals }, i) => ({
+      signal, days, deals, color: LATENCY_COLORS[i % LATENCY_COLORS.length],
+    }));
+    const funnelStages = overview.funnel.map((s) => ({
+      stage: s.stage,
+      count: s.count,
+      value: fmtMoney(s.value ?? 0),
+      color: STAGE_COLOR[s.stage] ?? "#6B7280",
+      pct: s.pct,
+    }));
+    const signalData = overview.signalTrend;
+    const sourceData = overview.sourceAttribution.map((s) => ({ name: s.name, value: s.pct, color: s.color }));
+    const topAccounts = overview.topAccounts.map((a) => ({ ...a, value: fmtMoney(a.value) }));
+    const stats = overview.metrics.map((m) => ({
+      label: m.label,
+      value: m.display,
+      sub: m.sub,
+      up: m.up,
+      ...(METRIC_STYLE[m.label] ?? { icon: Zap, color: "#6B7280", bg: "#F3F4F6" }),
+    }));
+    const activityRows = overview.activity.map((a) => {
+      const max = Math.max(1, ...overview.activity.map((x) => x.value));
+      return { label: a.label, value: a.value, color: a.color, pct: Math.round((a.value / max) * 100), count: String(a.value) };
+    });
+    const recommendations: { text: string; icon: typeof AlertTriangle; color: string; urgent: boolean }[] = [];
+    for (const a of overview.topAccounts) {
+      if (recommendations.length >= 3) break;
+      if (a.trend === "down") {
+        recommendations.push({ text: `Re-engage ${a.name} — engagement cooled recently`, icon: AlertTriangle, color: "#EF4444", urgent: true });
+      } else if (a.stage === "Discovery" || a.stage === "POC / Trial") {
+        recommendations.push({ text: `Advance ${a.name} — ${a.signals} signals active (${a.stage})`, icon: CheckCircle, color: "#16A34A", urgent: false });
+      }
+    }
+    if (recommendations.length === 0 && overview.counters.replies > 0) {
+      recommendations.push({
+        text: `Follow up on ${overview.counters.replies} live reply/replies across campaigns`, icon: Users, color: "#3B82F6", urgent: false,
+      });
+    }
+    return { revenueData, winLossData, signalCloseData, funnelStages, signalData, sourceData, topAccounts, stats, activityRows, recommendations };
+  }, [overview]);
+
   return (
     <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
       <Sidebar activePage="analytics" />
@@ -183,25 +239,34 @@ export default function Analytics() {
                 <h1 className="text-[22px] font-semibold text-[#111827] leading-tight tracking-tight flex items-center gap-2">
                   Performance Dashboard
                   <span className="text-[12px] font-medium bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0] rounded-full px-2.5 py-0.5">
-                    Q3 2026
+                    {overview ? quarterLabel(overview.asOf) : "Live data"}
                   </span>
                 </h1>
                 <p className="text-[13px] text-[#596374] mt-0.5">
-                  Pipeline analytics, win/loss trends, signal attribution, and account performance
+                  Real aggregations from campaigns, outreach, knowledge facts, and agent activity
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <button className="flex items-center gap-1.5 text-[12px] text-[#596374] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors">
-                  Q3 2026 <ChevronDown size={12} />
-                </button>
-                <button className="flex items-center gap-1.5 text-[12px] text-[#596374] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors">
-                  <RefreshCw size={12} /> Refresh
+                <span className="text-[11px] text-[#9CA3AF]">
+                  {isLoading && !overview ? "Loading…" : isError && !overview ? "Load failed" : `${overview?.counters.companies ?? 0} accounts in scope`}
+                </span>
+                <button
+                  onClick={() => refetch()}
+                  className="flex items-center gap-1.5 text-[12px] text-[#596374] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                >
+                  {isLoading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Refresh
                 </button>
                 <button className="flex items-center gap-1.5 text-[12px] text-[#596374] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors">
                   <Download size={12} /> Export
                 </button>
               </div>
             </div>
+
+            {isError && !overview && (
+              <div className="bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] text-[12px] rounded-lg px-4 py-3">
+                Could not load dashboard aggregations. Try refreshing.
+              </div>
+            )}
 
             {/* ── Stats strip ── */}
             <div className="grid grid-cols-5 gap-4">
@@ -213,12 +278,17 @@ export default function Analytics() {
                     </div>
                     <p className="text-[11px] text-[#596374] font-medium leading-tight">{label}</p>
                   </div>
-                  <p className="text-[22px] font-semibold text-[#111827] leading-tight">{value}</p>
+                  <p className="text-[22px] font-semibold text-[#111827] leading-tight">{value || "—"}</p>
                   <p className={`text-[10px] mt-0.5 flex items-center gap-0.5 ${up ? "text-[#16A34A]" : "text-[#EF4444]"}`}>
-                    {up ? <TrendingUp size={9} /> : <TrendingDown size={9} />} {sub}
+                    {up ? <TrendingUp size={9} /> : <TrendingDown size={9} />} {sub || "Waiting for data"}
                   </p>
                 </div>
               ))}
+              {stats.length === 0 && (
+                <div className="col-span-5 bg-white border border-[#E5E7EB] rounded-[12px] px-4 py-6 text-[13px] text-[#596374] text-center">
+                  {isLoading ? "Aggregating real pipeline metrics…" : "No activity yet — run a campaign or approve research findings to populate the dashboard."}
+                </div>
+              )}
             </div>
 
             {/* ── Row 1: Funnel + Revenue trend ── */}
@@ -248,7 +318,7 @@ export default function Analytics() {
                             </span>
                           )}
                         </div>
-                        {i < funnelStages.length - 1 && (
+                        {i < funnelStages.length - 1 && funnelStages[i + 1].count > 0 && (
                           <div className="text-[9px] text-[#9CA3AF] text-right mt-0.5">
                             {Math.round((funnelStages[i + 1].count / count) * 100)}% conversion ↓
                           </div>
@@ -262,7 +332,7 @@ export default function Analytics() {
               {/* Revenue trend */}
               <div className="col-span-8">
                 <Card
-                  title="Pipeline & Closed Revenue — Last 6 Months"
+                  title="Pipeline & Closed Activity — Last 6 Months"
                   action={
                     <div className="flex items-center gap-3">
                       <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-[#111827]" /><span className="text-[11px] text-[#596374]">Pipeline</span></div>
@@ -285,7 +355,7 @@ export default function Analytics() {
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" vertical={false} />
                         <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#9CA3AF" }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fontSize: 11, fill: "#9CA3AF" }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v}M`} />
+                        <YAxis tick={{ fontSize: 11, fill: "#9CA3AF" }} axisLine={false} tickLine={false} />
                         <Tooltip content={<ChartTooltip />} />
                         <Area type="monotone" dataKey="pipeline" name="Pipeline" stroke="#111827" strokeWidth={2} fill="url(#gradPipeline)" dot={false} />
                         <Area type="monotone" dataKey="closed"   name="Closed"   stroke="#3B82F6" strokeWidth={2} fill="url(#gradClosed)"   dot={false} />
@@ -299,9 +369,9 @@ export default function Analytics() {
             {/* ── Row 2: Win/loss + Signal performance ── */}
             <div className="grid grid-cols-12 gap-4">
 
-              {/* Win/loss by competitor */}
+              {/* Win/loss by account */}
               <div className="col-span-6">
-                <Card title="Win / Loss by Competitor">
+                <Card title="Win / Loss by Account">
                   <div className="p-4">
                     <ResponsiveContainer width="100%" height={200}>
                       <BarChart data={winLossData} margin={{ top: 0, right: 0, bottom: 0, left: -25 }} barSize={16} barGap={4}>
@@ -316,7 +386,7 @@ export default function Analytics() {
                     <div className="mt-3 space-y-1.5">
                       {winLossData.map(({ name, wins, losses, winRate }) => (
                         <div key={name} className="flex items-center gap-3">
-                          <span className="text-[11px] text-[#596374] w-24 shrink-0">{name}</span>
+                          <span className="text-[11px] text-[#596374] w-24 truncate shrink-0">{name}</span>
                           <div className="flex-1 h-1.5 bg-[#F3F4F6] rounded-full overflow-hidden">
                             <div className="h-full rounded-full bg-[#16A34A]" style={{ width: `${winRate}%` }} />
                           </div>
@@ -324,6 +394,9 @@ export default function Analytics() {
                           <span className="text-[10px] text-[#9CA3AF] shrink-0">{wins}W · {losses}L</span>
                         </div>
                       ))}
+                      {winLossData.length === 0 && (
+                        <p className="text-[12px] text-[#9CA3AF] text-center py-2">No outreach activity yet.</p>
+                      )}
                     </div>
                   </div>
                 </Card>
@@ -360,6 +433,9 @@ export default function Analytics() {
                           <p className="text-[9px] text-[#9CA3AF]">{deals} deals</p>
                         </div>
                       ))}
+                      {signalCloseData.length === 0 && (
+                        <p className="text-[12px] text-[#9CA3AF] col-span-3 text-center py-2">No signal→engagement spans yet.</p>
+                      )}
                     </div>
                   </div>
                 </Card>
@@ -426,6 +502,9 @@ export default function Analytics() {
                         </div>
                       </div>
                     ))}
+                    {topAccounts.length === 0 && (
+                      <p className="text-[12px] text-[#9CA3AF] text-center py-4">No accounts ranked yet.</p>
+                    )}
                   </div>
                 </Card>
               </div>
@@ -441,7 +520,7 @@ export default function Analytics() {
                         <PieChart>
                           <Pie data={sourceData} cx="50%" cy="50%" innerRadius={32} outerRadius={52}
                             dataKey="value" paddingAngle={2} strokeWidth={0}>
-                            {sourceData.map(({ color }, i) => <Cell key={i} fill={color} />)}
+                            {sourceData.map((_, i) => <Cell key={i} fill={sourceData[i].color} />)}
                           </Pie>
                         </PieChart>
                       </ResponsiveContainer>
@@ -449,10 +528,13 @@ export default function Analytics() {
                         {sourceData.map(({ name, value, color }) => (
                           <div key={name} className="flex items-center gap-2">
                             <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                            <span className="text-[12px] text-[#596374] flex-1">{name}</span>
+                            <span className="text-[12px] text-[#596374] flex-1 truncate">{name}</span>
                             <span className="text-[12px] font-semibold text-[#111827]">{value}%</span>
                           </div>
                         ))}
+                        {sourceData.length === 0 && (
+                          <p className="text-[12px] text-[#9CA3AF]">No evidence collected yet.</p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -461,39 +543,35 @@ export default function Analytics() {
                 {/* Activity breakdown */}
                 <Card title="Activity Breakdown">
                   <div className="p-4 space-y-3">
-                    {[
-                      { label: "Signals detected",  value: 89,  total: 100, color: "#F59E0B", count: "89" },
-                      { label: "Research briefs",    value: 34,  total: 50,  color: "#3B82F6", count: "34" },
-                      { label: "Campaigns sent",     value: 26,  total: 30,  color: "#8B5CF6", count: "26" },
-                      { label: "Meetings booked",    value: 39,  total: 50,  color: "#16A34A", count: "39" },
-                      { label: "Competitive alerts", value: 14,  total: 20,  color: "#EF4444", count: "14" },
-                    ].map(({ label, value, total, color, count }) => (
+                    {activityRows.map(({ label, value, color, pct, count }) => (
                       <div key={label}>
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-[12px] text-[#596374]">{label}</span>
                           <span className="text-[12px] font-semibold text-[#111827]">{count}</span>
                         </div>
                         <div className="h-1.5 bg-[#F3F4F6] rounded-full overflow-hidden">
-                          <div className="h-full rounded-full" style={{ width: `${(value / total) * 100}%`, backgroundColor: color }} />
+                          <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
                         </div>
                       </div>
                     ))}
+                    {activityRows.length === 0 && (
+                      <p className="text-[12px] text-[#9CA3AF]">No tracked activity yet.</p>
+                    )}
                   </div>
                 </Card>
 
-                {/* Quick wins */}
+                {/* Recommended actions */}
                 <Card title="Recommended Actions">
                   <div className="p-3 space-y-2">
-                    {[
-                      { text: "Follow up on Stripe Engineering POC before Databricks summit", icon: AlertTriangle, color: "#EF4444", urgent: true },
-                      { text: "Expand Figma deal — 3 new data team hires detected", icon: CheckCircle, color: "#16A34A", urgent: false },
-                      { text: "Re-engage Cloudflare post new CDO onboarding (Sep 1)", icon: Users, color: "#3B82F6", urgent: false },
-                    ].map(({ text, icon: Icon, color, urgent }) => (
+                    {recommendations.map(({ text, icon: Icon, color, urgent }) => (
                       <div key={text} className={`flex items-start gap-2.5 p-2.5 rounded-lg ${urgent ? "bg-[#FEF2F2]" : "bg-[#F9FAFB]"}`}>
                         <Icon size={13} style={{ color }} className="shrink-0 mt-0.5" />
                         <p className="text-[11px] text-[#374151] leading-snug">{text}</p>
                       </div>
                     ))}
+                    {recommendations.length === 0 && (
+                      <p className="text-[12px] text-[#9CA3AF]">No recommendations yet — signals and outreach will surface next steps here.</p>
+                    )}
                   </div>
                 </Card>
 
