@@ -40,6 +40,7 @@ import {
   completeTask,
   failTask,
 } from "../agents/store";
+import { createNotification } from "../notifications/service";
 import type {
   CampaignView,
   RecipientView,
@@ -519,6 +520,19 @@ export async function recordEngagement(
     // Knowledge Fact — a reply is real, evidence-backed intelligence
     // (UC-02 step 7 → FR-KR-01), linked to a supporting Evidence record.
     await persistEngagementFact(orgId, row, "reply", event.snippet, now);
+
+    // Notification Center (FR-NOT-01/02): a live reply is a high-priority event.
+    await createNotification({
+      orgId,
+      type: "campaign_reply",
+      priority: "high",
+      title: `Reply from ${name}`,
+      body: `${event.snippet.slice(0, 180)}${event.snippet.length > 180 ? "…" : ""}`,
+      suggestedAction: "Review the reply and advance the follow-up.",
+      entityType: "campaign",
+      entityId: row.campaignId,
+      link: `/campaigns/${row.campaignId}`,
+    });
   } else if (event.type === "meeting_booked") {
     await db
       .update(outreachMessages)
@@ -545,6 +559,18 @@ export async function recordEngagement(
       confidenceScore: 0.9,
       verificationStatus: "verified",
       discoveredBy: "email_agent",
+    });
+
+    await createNotification({
+      orgId,
+      type: "campaign_milestone",
+      priority: "high",
+      title: `Meeting booked with ${name}`,
+      body: event.detail ?? "Prospect responded to outreach with a booked meeting.",
+      suggestedAction: "Prepare for the meeting and log next steps.",
+      entityType: "campaign",
+      entityId: row.campaignId,
+      link: `/campaigns/${row.campaignId}`,
     });
   } else {
     // open / click — lightweight signal, measured but not persisted to the
@@ -900,6 +926,17 @@ export async function trackAgentJob(
     await setAgentRuntime(orgId, agentKey, {
       status: "error",
       lastError: String(err),
+    });
+    await createNotification({
+      orgId,
+      type: "agent_failure",
+      priority: "critical",
+      title: `${agentKey === "email" ? "Email Agent" : "Follow-Up Agent"} task failed`,
+      body: `"${description}" errored: ${String(err).slice(0, 240)}`,
+      suggestedAction: "Check the Agent Fleet logs and re-run the task.",
+      entityType: "agent_task",
+      entityId: task?.id ?? correlationId,
+      link: "/agents",
     });
     throw err;
   }

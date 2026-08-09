@@ -27,6 +27,7 @@ import {
 import type { ResearchPlan } from "./plans";
 import { getResearchPlan } from "./plans";
 import { callLlmResearch } from "./llm";
+import { createNotification } from "../notifications/service";
 import type {
   ResearchPlanType,
   ResearchSessionState,
@@ -360,6 +361,18 @@ export async function runEngine(input: {
           candidateValue: seed.factValue,
           existingValue: conflict.value,
           existingFactId: conflict.id,
+        });
+        // Notification Center (FR-NOT-01): contradictions must not be hidden.
+        await createNotification({
+          orgId,
+          type: "contradiction",
+          priority: "high",
+          title: `Conflicting evidence for ${seed.category}`,
+          body: `New evidence (${seed.sourceName}) suggests "${seed.factValue}", conflicting with the approved fact "${conflict.value}".`,
+          suggestedAction: "Review before committing the new finding.",
+          entityType: "research_session",
+          entityId: investigationId,
+          link: `/research/${investigationId}`,
         });
       }
       const factId = await persistFinding(orgId, userId, companyId, investigationId, seed);

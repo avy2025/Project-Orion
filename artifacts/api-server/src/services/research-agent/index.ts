@@ -29,6 +29,7 @@ import type {
   ResearchFinding,
 } from "./types";
 import { orchestrateResearch } from "../agents/orchestrator";
+import { createNotification } from "../notifications/service";
 
 export interface CreateSessionInput {
   orgId: string;
@@ -158,6 +159,22 @@ export async function approveFinding(
       summary: `Research approval: ${existing.label}`,
       previousState: existing,
     });
+
+    // Notification Center (FR-NOT-01): an approved high-confidence buying
+    // signal is exactly the kind of event the revenue team needs to see.
+    if (isBuyingSignalCategory(existing.category)) {
+      await createNotification({
+        orgId,
+        type: "buying_signal",
+        priority: "high",
+        title: `Buying signal confirmed: ${existing.label}`,
+        body: `${existing.value} — approved at ${Math.round((existing.confidenceScore ?? 0) * 100)}% confidence.`,
+        suggestedAction: "Engage this account with a targeted campaign.",
+        entityType: "knowledge_fact",
+        entityId: factId,
+        link: existing.subjectId ? `/companies/${existing.subjectId}` : `/research`,
+      });
+    }
   }
 
   await db
@@ -344,6 +361,26 @@ async function publishKnowledgeToTimelineAndGraph(
 }
 
 // ─── Background runner ───────────────────────────────────────────────────────
+
+/** Buying-signal fact categories (used for high-priority notifications). */
+const BUYING_SIGNAL_TERMS = [
+  "funding",
+  "revenue",
+  "financial",
+  "valuation",
+  "hiring",
+  "workforce",
+  "headcount",
+  "leadership",
+  "product",
+  "launch",
+  "technology",
+];
+
+function isBuyingSignalCategory(category: string): boolean {
+  const k = category.toLowerCase();
+  return BUYING_SIGNAL_TERMS.some((t) => k.includes(t));
+}
 
 /**
  * Run an investigation through the Multi-Agent Orchestrator (Research →

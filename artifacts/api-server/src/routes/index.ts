@@ -10,6 +10,8 @@ import researchRouter from "./research";
 import agentsRouter from "./agents";
 import explainRouter from "./explain";
 import campaignsRouter from "./campaigns";
+import analyticsRouter from "./analytics";
+import notificationsRouter from "./notifications";
 import { authenticate } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -29,5 +31,7 @@ router.use(researchRouter);
 router.use(agentsRouter);
 router.use(explainRouter);
 router.use(campaignsRouter);
+router.use(analyticsRouter);
+router.use(notificationsRouter);
 
 export default router;

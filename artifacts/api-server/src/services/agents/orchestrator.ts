@@ -28,6 +28,7 @@ import {
 } from "./store";
 import { recordExplanation } from "../explainability";
 import { getAgentDefinition } from "./registry";
+import { createNotification } from "../notifications/service";
 
 export interface OrchestrateResearchInput {
   orgId: string;
@@ -121,6 +122,17 @@ export async function orchestrateResearch(
       status: "error",
       currentTask: input.title,
       lastError: String(err),
+    });
+    await createNotification({
+      orgId,
+      type: "agent_failure",
+      priority: "critical",
+      title: "Research Agent task failed",
+      body: `"${input.title}" errored: ${String(err).slice(0, 240)}`,
+      suggestedAction: "Check the Agent Fleet logs and re-run the investigation.",
+      entityType: "research_session",
+      entityId: investigationId,
+      link: "/agents",
     });
     throw err;
   }

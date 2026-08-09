@@ -25,6 +25,10 @@ tags:
     description: Research Center operations (PRD §10.3, SRS §5.3 FR-RC)
   - name: campaigns
     description: Outreach & Campaign Intelligence operations (PRD §10.6, SRS §5.6 FR-OUT, UC-02)
+  - name: analytics
+    description: Analytics & Executive Dashboard operations (PRD §10.11, SRS §5.11 FR-ANA)
+  - name: notifications
+    description: Notification Center operations (PRD §10.12, SRS §5.12 FR-NOT)
 
 paths:
   /healthz:
@@ -1063,6 +1067,102 @@ paths:
               schema:
                 $ref: "#/components/schemas/FollowUpListResponse"
 
+  # ─── Analytics & Executive Dashboard (PRD §10.11, SRS §5.11 FR-ANA) ───────
+  /analytics/dashboard:
+    get:
+      summary: Executive dashboard aggregations computed from persisted data
+      description: >
+        Every metric is aggregated from real Orion rows (companies, campaigns,
+        outreach messages, knowledge facts, evidence, timeline, agent tasks).
+        Account-level pipeline mapping and dollar values are documented
+        estimates flagged `estimated: true` until CRM sync lands (Phase 8).
+      tags: [analytics]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Dashboard overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PermissionDenied"
+
+  # ─── Notification Center (PRD §10.12, SRS §5.12 FR-NOT) ────────────────────
+  /notifications:
+    get:
+      summary: List the in-app notification feed
+      description: >
+        Org-scoped feed, most-recent first, prioritized by severity. Pass
+        `unreadOnly=true` for the unread subset. `unread` is the total unread
+        count for the badge (FR-NOT-01).
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Notification feed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationFeedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PermissionDenied"
+
+  /notifications/read-all:
+    post:
+      summary: Mark every scoped notification read (FR-NOT-02)
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Number of notifications updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationReadAllResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PermissionDenied"
+
+  /notifications/{id}/read:
+    post:
+      summary: Mark a single notification read (FR-NOT-02)
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PermissionDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
 components:
   schemas:
@@ -2240,4 +2340,163 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FollowUpRecommendation"
+      required: [data]
+
+    # ─── Analytics & Executive Dashboard (SRS §5.11 FR-ANA) ────────────────
+    FunnelStage:
+      type: object
+      properties:
+        stage: { type: string }
+        count: { type: integer }
+        value: { type: ["integer", "null"] }
+        estimated: { type: boolean }
+        pct: { type: integer }
+      required: [stage, count, estimated, pct]
+
+    MetricCard:
+      type: object
+      properties:
+        label: { type: string }
+        value: { type: number }
+        display: { type: string }
+        sub: { type: string }
+        icon: { type: string }
+        up: { type: boolean }
+        estimated: { type: boolean }
+      required: [label, value, display, sub, icon, up, estimated]
+
+    AccountRow:
+      type: object
+      properties:
+        name: { type: string }
+        stage: { type: string }
+        value: { type: number }
+        signals: { type: integer }
+        score: { type: integer }
+        trend: { type: string, enum: [up, down] }
+      required: [name, stage, value, signals, score, trend]
+
+    DashboardOverview:
+      type: object
+      properties:
+        asOf: { type: string }
+        funnel:
+          type: array
+          items:
+            $ref: "#/components/schemas/FunnelStage"
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricCard"
+        revenueTrend:
+          type: array
+          items:
+            type: object
+            properties:
+              month: { type: string }
+              pipeline: { type: integer }
+              closed: { type: integer }
+        winLoss:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              wins: { type: integer }
+              losses: { type: integer }
+              winRate: { type: integer }
+        signalTrend:
+          type: array
+          items:
+            type: object
+            properties:
+              month: { type: string }
+              signals: { type: integer }
+              converted: { type: integer }
+        signalLatency:
+          type: array
+          items:
+            type: object
+            properties:
+              signal: { type: string }
+              days: { type: integer }
+              deals: { type: integer }
+        sourceAttribution:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              value: { type: integer }
+              pct: { type: integer }
+              color: { type: string }
+        topAccounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountRow"
+        activity:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              value: { type: integer }
+              icon: { type: string }
+              color: { type: string }
+        counters:
+          type: object
+          additionalProperties: { type: integer }
+      required: [asOf, funnel, metrics, revenueTrend, winLoss, signalTrend, signalLatency, sourceAttribution, topAccounts, activity, counters]
+
+    DashboardOverviewResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/DashboardOverview"
+      required: [data]
+
+    # ─── Notification Center (SRS §5.12 FR-NOT) ─────────────────────────────
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum: [buying_signal, campaign_reply, campaign_milestone, contradiction, agent_failure, research_complete, company_change, task_reminder]
+        title: { type: string }
+        body: { type: string }
+        suggestedAction: { type: ["string", "null"] }
+        priority: { type: string, enum: [critical, high, medium, informational] }
+        entityType: { type: ["string", "null"] }
+        entityId: { type: ["string", "null"] }
+        link: { type: ["string", "null"] }
+        read: { type: boolean }
+        createdAt: { type: string }
+      required: [id, type, title, body, priority, read, createdAt]
+
+    NotificationFeedResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+        unread: { type: integer }
+      required: [data, unread]
+
+    NotificationResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/Notification"
+      required: [data]
+
+    NotificationReadAllResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            updated: { type: integer }
+          required: [updated]
       required: [data]

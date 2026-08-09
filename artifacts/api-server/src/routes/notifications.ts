@@ -1,0 +1,72 @@
+/**
+ * Notification Center Routes (PRD §10.12, SRS §5.12 FR-NOT)
+ *
+ *   - GET    /api/notifications            → feed (optionally unreadOnly)
+ *   - POST   /api/notifications/read-all   → mark every scoped notification read
+ *   - POST   /api/notifications/:id/read   → mark a single notification read
+ *
+ * The user's own notifications are scoped by userId; org-wide notifications
+ * (userId = null) are always part of the feed (FR-NOT-01).
+ */
+
+import { Router, type Request, type Response, type NextFunction } from "express";
+import { authorize } from "../middlewares/rbac";
+import type { IdRequest } from "../lib/http";
+import {
+  listNotifications,
+  markRead,
+  markAllRead,
+} from "../services/notifications/service";
+
+const router = Router();
+
+router.get(
+  "/notifications",
+  authorize("notifications:view"),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const unreadOnly = req.query.unreadOnly === "true";
+      const limit = Number.parseInt(String(req.query.limit ?? "50"), 10);
+      const feed = await listNotifications(
+        req.user!.orgId,
+        req.user!.id,
+        { unreadOnly, limit: Number.isFinite(limit) ? limit : 50 },
+      );
+      res.json({ data: feed.data, unread: feed.unread });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/notifications/read-all",
+  authorize("notifications:update"),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await markAllRead(req.user!.orgId, req.user!.id);
+      res.json({ data: result });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.post(
+  "/notifications/:id/read",
+  authorize("notifications:update"),
+  async (req: IdRequest, res: Response, next: NextFunction) => {
+    try {
+      const notification = await markRead(
+        req.user!.orgId,
+        req.params.id,
+        req.user!.id,
+      );
+      res.json({ data: notification });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+export default router;

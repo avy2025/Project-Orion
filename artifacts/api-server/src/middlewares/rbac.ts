@@ -99,6 +99,10 @@ export const PERMISSIONS = {
   "analytics:view_team": 70,
   "analytics:view_org": 90,
 
+  // In-app notifications (FR-NOT-01, FR-NOT-02)
+  "notifications:view": 10,
+  "notifications:update": 10,
+
   // Audit logs (FR-SEC-03)
   "audit:view": 60, // compliance + admin
 
