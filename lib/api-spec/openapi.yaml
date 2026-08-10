@@ -1164,6 +1164,503 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ─── Integrations (PRD §10.8, SRS §5.8 FR-CRM / UC-03) ─────────────────────
+  /integrations:
+    get:
+      summary: List CRM connections + integration health (FR-CRM-01)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Connections with health summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IntegrationsResponse"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+    post:
+      summary: Create a CRM connection (mock sandbox or OAuth2)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntegrationCreateInput" }
+      responses:
+        "201":
+          description: Created connection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+
+  /integrations/health:
+    get:
+      summary: Integration Health dashboard aggregation (trust feed)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Health metrics (connections, small sync stats, open conflicts)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/IntegrationHealth" }
+
+  /integrations/hubspot/auth-start:
+    post:
+      summary: Start HubSpot OAuth authorization (FR-CRM-01)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Authorization URL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url: { type: string }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /integrations/hubspot/callback:
+    post:
+      summary: Exchange HubSpot OAuth code for a connection
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+                name: { type: string }
+      responses:
+        "201":
+          description: Connected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationResponse" }
+
+  /integrations/conflicts:
+    get:
+      summary: Conflict Resolution Center queue (UC-03 A2, FR-CRM-03)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [open, resolved, dismissed] }
+      responses:
+        "200":
+          description: Conflict queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/FieldConflict" }
+
+  /integrations/conflicts/{id}/resolve:
+    post:
+      summary: Resolve a field conflict (orion | crm | custom)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string, enum: [orion, crm, custom] }
+                value: { type: string, nullable: true }
+                notes: { type: string, nullable: true }
+      responses:
+        "200":
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      ok: { type: boolean }
+
+  /integrations/conflicts/{id}/dismiss:
+    post:
+      summary: Dismiss a field conflict
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes: { type: string, nullable: true }
+      responses:
+        "200":
+          description: Dismissed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      ok: { type: boolean }
+
+  /integrations/{id}:
+    patch:
+      summary: Update connection policy (sync mode, interval, conflict policy)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IntegrationUpdateInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntegrationResponse" }
+    delete:
+      summary: Archive (soft-disable) a connection
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Archived
+
+  /integrations/{id}/sync:
+    post:
+      summary: Run an on-demand sync (FR-CRM-02, UC-03 MFS)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sync run result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/IntegrationSync" }
+
+  /integrations/{id}/syncs:
+    get:
+      summary: Sync run history (FR-CRM-05)
+      tags: [integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Recent sync runs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/IntegrationSync" }
+
+  # ─── Content Library / Repository (PRD §10.9) ─────────────────────────────
+  /documents:
+    get:
+      summary: List documents with filters (folder/kind/search/tag)
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: folderId
+          in: query
+          required: false
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string }
+        - name: search
+          in: query
+          required: false
+          schema: { type: string }
+        - name: tag
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Paginated documents
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Document" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+    post:
+      summary: Create a manual document
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DocumentCreateInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Document" }
+
+  /documents/folders:
+    get:
+      summary: Folder tree with document counts
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Folders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/DocumentFolder" }
+    post:
+      summary: Create a document folder
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: Created
+
+  /documents/tags:
+    get:
+      summary: Tag chips with counts
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Tags
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        tag: { type: string }
+                        count: { type: integer }
+
+  /documents/stats:
+    get:
+      summary: Repository stat strip (total/ai/battle cards/playbooks/avg score)
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RepositoryStats" }
+
+  /documents/from-research:
+    post:
+      summary: Export a research session as a Content Library document
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId]
+              properties:
+                sessionId: { type: string }
+                folderId: { type: string, nullable: true }
+      responses:
+        "201":
+          description: Exported
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Document" }
+
+  /documents/{id}:
+    get:
+      summary: Document detail with content
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Document" }
+    patch:
+      summary: Update a document
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DocumentCreateInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Document" }
+    delete:
+      summary: Archive a document
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Archived
+
+  /documents/{id}/view:
+    post:
+      summary: Increment document view counter
+      tags: [documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Counted
+
 components:
   schemas:
     HealthStatus:
@@ -2500,3 +2997,179 @@ components:
             updated: { type: integer }
           required: [updated]
       required: [data]
+
+    IntegrationConnection:
+      type: object
+      properties:
+        id: { type: string }
+        orgId: { type: string }
+        provider: { type: string }
+        name: { type: string }
+        accountEmail: { type: string, nullable: true }
+        status: { type: string, enum: [pending, connected, error, disabled] }
+        authType: { type: string, enum: [oauth2, mock] }
+        hubUrl: { type: string, nullable: true }
+        syncDirection: { type: string, enum: [inbound, outbound, bidirectional] }
+        syncMode: { type: string, enum: [manual, scheduled] }
+        syncIntervalMinutes: { type: integer }
+        conflictPolicy: { type: string, enum: [review, crm_wins, orion_wins] }
+        lastSyncAt: { type: string, format: date-time, nullable: true }
+        lastSyncStatus: { type: string, nullable: true }
+        config: { type: object }
+
+    IntegrationSync:
+      type: object
+      properties:
+        id: { type: string }
+        connectionId: { type: string }
+        mode: { type: string }
+        direction: { type: string }
+        status: { type: string, enum: [running, success, partial, failed] }
+        message: { type: string, nullable: true }
+        recordsRead: { type: integer }
+        recordsCreated: { type: integer }
+        recordsUpdated: { type: integer }
+        recordsSkipped: { type: integer }
+        conflictsDetected: { type: integer }
+        errors:
+          type: array
+          items: { type: string }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+
+    FieldConflict:
+      type: object
+      properties:
+        id: { type: string }
+        connectionId: { type: string }
+        connectionName: { type: string }
+        recordType: { type: string, enum: [company, contact] }
+        recordId: { type: string, nullable: true }
+        externalId: { type: string }
+        recordName: { type: string }
+        field: { type: string }
+        fieldLabel: { type: string, nullable: true }
+        orionValue: { type: string, nullable: true }
+        crmValue: { type: string, nullable: true }
+        status: { type: string, enum: [open, resolved, dismissed] }
+        resolution: { type: string, nullable: true }
+        resolvedValue: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    IntegrationHealth:
+      type: object
+      properties:
+        connections:
+          type: object
+          additionalProperties: { type: integer }
+        totalConnections: { type: integer }
+        totalSyncs: { type: integer }
+        syncsByStatus:
+          type: object
+          additionalProperties: { type: integer }
+        openConflicts: { type: integer }
+        lastSync: { $ref: "#/components/schemas/IntegrationSync" }
+        needsAttention: { type: boolean }
+        oauthConfigured: { type: boolean }
+
+    IntegrationCreateInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        provider: { type: string, enum: [hubspot], default: hubspot }
+        authType: { type: string, enum: [oauth2, mock], default: mock }
+        hubUrl: { type: string, nullable: true }
+        syncMode: { type: string, enum: [manual, scheduled] }
+        syncIntervalMinutes: { type: integer }
+        syncDirection: { type: string, enum: [inbound, outbound, bidirectional] }
+        conflictPolicy: { type: string, enum: [review, crm_wins, orion_wins] }
+
+    IntegrationUpdateInput:
+      type: object
+      properties:
+        name: { type: string }
+        status: { type: string, enum: [connected, error, disabled] }
+        syncMode: { type: string, enum: [manual, scheduled] }
+        syncIntervalMinutes: { type: integer }
+        syncDirection: { type: string, enum: [inbound, outbound, bidirectional] }
+        conflictPolicy: { type: string, enum: [review, crm_wins, orion_wins] }
+        hubUrl: { type: string, nullable: true }
+
+    IntegrationResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/IntegrationConnection" }
+      required: [data]
+
+    IntegrationsResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/IntegrationConnection" }
+        health: { $ref: "#/components/schemas/IntegrationHealth" }
+      required: [data, health]
+
+    DocumentFolder:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        count: { type: integer }
+
+    Document:
+      type: object
+      properties:
+        id: { type: string }
+        folderId: { type: string, nullable: true }
+        folderName: { type: string, nullable: true }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        kind: { type: string, enum: [battle_card, playbook, brief, report, template, case_study] }
+        tags:
+          type: array
+          items: { type: string }
+        aiGenerated: { type: boolean }
+        aiQualityScore: { type: integer, nullable: true }
+        contentType: { type: string }
+        source: { type: string }
+        authorName: { type: string, nullable: true }
+        sizeBytes: { type: integer }
+        views: { type: integer }
+        createdAt: { type: string, format: date-time }
+        content: { type: string }
+
+    DocumentCreateInput:
+      type: object
+      required: [title, content]
+      properties:
+        title: { type: string }
+        description: { type: string, nullable: true }
+        folderId: { type: string, nullable: true }
+        kind: { type: string, enum: [battle_card, playbook, brief, report, template, case_study] }
+        tags:
+          type: array
+          items: { type: string }
+        contentType: { type: string, enum: [markdown, pdf, docx] }
+        content: { type: string }
+
+    RepositoryStats:
+      type: object
+      properties:
+        totalDocuments: { type: integer }
+        aiGenerated: { type: integer }
+        aiGeneratedPct: { type: integer }
+        battleCards: { type: integer }
+        playbooks: { type: integer }
+        playbookTypes: { type: integer }
+        avgAiScore: { type: integer }
+
+    Pagination:
+      type: object
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+        hasMore: { type: boolean }
