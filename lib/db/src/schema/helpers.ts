@@ -93,6 +93,31 @@ export const notificationPriorityEnum = pgEnum("notification_priority", [
   "informational",
 ]);
 
+/** CRM integration connection lifecycle (FR-CRM-01) */
+export const integrationStatusEnum = pgEnum("integration_status", [
+  "pending",
+  "connected",
+  "error",
+  "disabled",
+]);
+
+/** CRM data flow direction (FR-CRM-02) */
+export const syncDirectionEnum = pgEnum("sync_direction", [
+  "inbound",
+  "outbound",
+  "bidirectional",
+]);
+
+/** Content Library document kinds (PRD §10.9) */
+export const docKindEnum = pgEnum("doc_kind", [
+  "battle_card",
+  "playbook",
+  "brief",
+  "report",
+  "template",
+  "case_study",
+]);
+
 /** Timeline event categories (PRD §10.5 — eight governed categories) */
 export const timelineEventCategoryEnum = pgEnum("timeline_event_category", [
   "corporate",

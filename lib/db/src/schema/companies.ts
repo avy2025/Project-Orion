@@ -13,6 +13,7 @@ import {
   integer,
   real,
   jsonb,
+  timestamp,
   index,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
@@ -69,6 +70,8 @@ export const companies = pgTable(
     /** CRM external ID for sync (FR-CRM-01) */
     crmExternalId: varchar("crm_external_id", { length: 255 }),
     crmSource: varchar("crm_source", { length: 64 }),
+    /** Last time a CRM sync reconciled this row (FR-CRM-05 audit) */
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
 
     /** Version counter for optimistic locking (SRS §12.7) */
     version: integer("version").notNull().default(1),

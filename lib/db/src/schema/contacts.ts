@@ -12,6 +12,7 @@ import {
   real,
   integer,
   jsonb,
+  timestamp,
   index,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
@@ -64,6 +65,8 @@ export const contacts = pgTable(
     // ─── CRM Sync ─────────────────────────────────────────────────────────
     crmExternalId: varchar("crm_external_id", { length: 255 }),
     crmSource: varchar("crm_source", { length: 64 }),
+    /** Last time a CRM sync reconciled this row (FR-CRM-05 audit) */
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
 
     /** Communication channel preferences (inferred from FR-OUT-03) */
     preferredChannels: jsonb("preferred_channels").$type<string[]>(),

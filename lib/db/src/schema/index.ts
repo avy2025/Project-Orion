@@ -167,3 +167,37 @@ export {
   selectNotificationSchema,
 } from "./notifications";
 export type { InsertNotification, Notification } from "./notifications";
+
+// ─── Integrations & CRM Sync (PRD §10.8, SRS §5.8 FR-CRM / UC-03) ───────────
+export {
+  integrationStatusEnum,
+  syncDirectionEnum,
+  docKindEnum,
+} from "./helpers";
+
+export {
+  integrationConnections,
+  integrationSyncs,
+  fieldConflicts,
+  insertIntegrationConnectionSchema,
+  selectIntegrationConnectionSchema,
+  insertIntegrationSyncSchema,
+  insertFieldConflictSchema,
+} from "./integrations";
+export type {
+  IntegrationConnection,
+  IntegrationSync,
+  FieldConflict,
+  InsertFieldConflict,
+  IntegrationConfig,
+} from "./integrations";
+
+// ─── Content Library / Repository (PRD §10.9) ────────────────────────────────
+export {
+  documentFolders,
+  documents,
+  insertDocumentFolderSchema,
+  insertDocumentSchema,
+  selectDocumentSchema,
+} from "./documents";
+export type { DocumentFolder, Document, InsertDocument } from "./documents";
