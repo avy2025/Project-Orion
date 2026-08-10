@@ -12,6 +12,8 @@ import explainRouter from "./explain";
 import campaignsRouter from "./campaigns";
 import analyticsRouter from "./analytics";
 import notificationsRouter from "./notifications";
+import integrationsRouter from "./integrations";
+import documentsRouter from "./documents";
 import { authenticate } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -33,5 +35,7 @@ router.use(explainRouter);
 router.use(campaignsRouter);
 router.use(analyticsRouter);
 router.use(notificationsRouter);
+router.use(integrationsRouter);
+router.use(documentsRouter);
 
 export default router;

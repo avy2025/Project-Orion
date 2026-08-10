@@ -94,6 +94,10 @@ export const PERMISSIONS = {
   "integrations:manage": 90,
   "integrations:view": 70,
 
+  // Content Library / Repository (PRD §10.9)
+  "documents:view": 10,
+  "documents:create": 50,
+
   // Analytics (FR-ANA-01)
   "analytics:view_own": 10,
   "analytics:view_team": 70,
