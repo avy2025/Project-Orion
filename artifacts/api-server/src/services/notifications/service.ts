@@ -24,7 +24,8 @@ export type NotificationType =
   | "agent_failure"
   | "research_complete"
   | "company_change"
-  | "task_reminder";
+  | "task_reminder"
+  | "crm_conflict";
 
 export type NotificationPriority =
   | "critical"
