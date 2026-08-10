@@ -14,6 +14,7 @@ import Campaigns from "@/pages/Campaigns";
 import Agents from "@/pages/Agents";
 import Repository from "@/pages/Repository";
 import Analytics from "@/pages/Analytics";
+import Integrations from "@/pages/Integrations";
 
 function Router() {
   return (
@@ -28,6 +29,7 @@ function Router() {
       <Route path="/agents" component={Agents} />
       <Route path="/repository" component={Repository} />
       <Route path="/analytics" component={Analytics} />
+      <Route path="/settings/integrations" component={Integrations} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>

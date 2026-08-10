@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Zap,
   Info,
+  GitMerge,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,7 @@ const TYPE_ICON: Record<string, LucideIcon> = {
   agent_failure:     AlertTriangle,
   campaign_reply:    MessageSquare,
   campaign_milestone: CheckCircle2,
+  crm_conflict:      GitMerge,
 };
 
 function timeAgo(iso: string): string {

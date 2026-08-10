@@ -12,6 +12,7 @@ import {
   BarChart2,
   Settings,
   HelpCircle,
+  Plug,
   Plus,
 } from "lucide-react";
 
@@ -25,6 +26,7 @@ const navItems = [
   { label: "Agents", href: "/agents", icon: Bot },
   { label: "Repository", href: "/repository", icon: Archive },
   { label: "Analytics", href: "/analytics", icon: BarChart2 },
+  { label: "Integrations", href: "/settings/integrations", icon: Plug },
 ];
 
 interface SidebarProps {

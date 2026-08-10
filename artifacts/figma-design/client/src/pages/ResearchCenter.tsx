@@ -29,6 +29,7 @@ import {
   Clock,
   Bot,
   X,
+  FileOutput,
   type LucideIcon,
 } from "lucide-react";
 
@@ -314,6 +315,24 @@ export default function ResearchCenter() {
     onError: (e: Error) => toast({ title: "Rejection failed", description: e.message, variant: "destructive" }),
   });
 
+  // ── Export finalized report to the Content Library ──────────────────────────
+  const exportMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/documents/from-research`, { sessionId: selectedId });
+      if (!res.ok) throw new Error("Export failed");
+      return res.json();
+    },
+    onSuccess: (resp) => {
+      const doc = resp?.data as { title?: string; kind?: string };
+      toast({
+        title: "Exported to Content Library",
+        description: `"${doc?.title ?? "Report"}" (${doc?.kind ?? "document"}) is available in the Repository.`,
+      });
+      listRefetch();
+    },
+    onError: (e: Error) => toast({ title: "Export failed", description: e.message, variant: "destructive" }),
+  });
+
   const findings = session?.findings ?? [];
   const evidenceList = session?.evidence ?? [];
   const sourceList = session?.sources ?? [];
@@ -381,6 +400,16 @@ export default function ResearchCenter() {
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {session?.status === "complete" && (
+                  <button
+                    onClick={() => exportMutation.mutate()}
+                    disabled={exportMutation.isPending}
+                    className="h-8 px-3 text-[12px] font-semibold text-white bg-[#0F1117] hover:bg-black rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {exportMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <FileOutput size={12} />}
+                    Export to Content Library
+                  </button>
+                )}
                 <button onClick={listRefetch} className="h-8 px-3 text-[12px] font-medium text-[#374151] border border-[#E5E7EB] rounded-lg bg-white hover:bg-[#F9FAFB] transition-colors flex items-center gap-1.5">
                   <RefreshCw size={12} />
                   Refresh
