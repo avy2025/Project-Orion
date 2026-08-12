@@ -26,6 +26,17 @@ export {
 } from "./organizations";
 export type { InsertOrganization, Organization } from "./organizations";
 
+// ─── Organization Blueprints (FR-ADM-04) ────────────────────────────────────
+export {
+  organizationBlueprints,
+  insertOrganizationBlueprintSchema,
+  selectOrganizationBlueprintSchema,
+} from "./organization-blueprints";
+export type {
+  InsertOrganizationBlueprint,
+  OrganizationBlueprint,
+} from "./organization-blueprints";
+
 // ─── Users & Teams ──────────────────────────────────────────────────────────
 export {
   users,

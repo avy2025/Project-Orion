@@ -64,6 +64,42 @@ async function seed() {
 
   const userId = adminUser ? adminUser.id : "admin-user-id";
 
+  // 2b. Additional team members across roles (FR-ADM-01 — admin UI needs real role data)
+  await db
+    .insert(users)
+    .values([
+      {
+        orgId,
+        id: "sales-manager-user-id",
+        email: "daniel.kim@acme.com",
+        displayName: "Daniel Kim",
+        role: "sales_manager",
+      },
+      {
+        orgId,
+        id: "sdr-user-id",
+        email: "maya.patel@acme.com",
+        displayName: "Maya Patel",
+        role: "sdr",
+      },
+      {
+        orgId,
+        id: "research-analyst-user-id",
+        email: "alex.chen@acme.com",
+        displayName: "Alex Chen",
+        role: "research_analyst",
+      },
+      {
+        orgId,
+        id: "viewer-user-id",
+        email: "jordan.lee@acme.com",
+        displayName: "Jordan Lee",
+        role: "viewer",
+      },
+    ])
+    .onConflictDoNothing()
+    .returning();
+
   // 3. Create Companies (Digital Twins)
   const [snowflake] = await db
     .insert(companies)
