@@ -14,6 +14,8 @@ import {
   HelpCircle,
   Plug,
   Plus,
+  ShieldCheck,
+  UserCog,
 } from "lucide-react";
 
 const navItems = [
@@ -27,6 +29,8 @@ const navItems = [
   { label: "Repository", href: "/repository", icon: Archive },
   { label: "Analytics", href: "/analytics", icon: BarChart2 },
   { label: "Integrations", href: "/settings/integrations", icon: Plug },
+  { label: "Admin", href: "/admin", icon: UserCog },
+  { label: "Trust Center", href: "/trust", icon: ShieldCheck },
 ];
 
 interface SidebarProps {

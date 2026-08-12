@@ -15,6 +15,8 @@ import Agents from "@/pages/Agents";
 import Repository from "@/pages/Repository";
 import Analytics from "@/pages/Analytics";
 import Integrations from "@/pages/Integrations";
+import Admin from "@/pages/Admin";
+import Trust from "@/pages/Trust";
 
 function Router() {
   return (
@@ -30,6 +32,8 @@ function Router() {
       <Route path="/repository" component={Repository} />
       <Route path="/analytics" component={Analytics} />
       <Route path="/settings/integrations" component={Integrations} />
+      <Route path="/admin" component={Admin} />
+      <Route path="/trust" component={Trust} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>
