@@ -1661,6 +1661,289 @@ paths:
         "200":
           description: Counted
 
+  /admin/overview:
+    get:
+      summary: Org management overview (users, sessions, agent tasks, conflicts, audit event count)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Overview
+        "403":
+          description: Requires org:manage
+  /admin/users:
+    get:
+      summary: List users with role, last activity, and team count
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Users
+        "403":
+          description: Requires users:manage
+  /admin/users/{id}/role:
+    patch:
+      summary: Update a user's role (owner guard, last-admin guard, cannot escalate above self)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum: [owner, admin, sales_manager, marketing_manager, revops, csm, compliance_officer, ae, sdr, bdr, research_analyst, viewer]
+              required: [role]
+      responses:
+        "200":
+          description: Role updated (audited as permission_change)
+        "403":
+          description: Requires users:manage
+        "409":
+          description: BUSINESS_RULE_VIOLATION (owner-only action / last admin / escalation)
+  /admin/teams:
+    get:
+      summary: List teams
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Teams
+        "403":
+          description: Requires teams:manage
+    post:
+      summary: Create team
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+              required: [name]
+      responses:
+        "201":
+          description: Created
+        "403":
+          description: Requires teams:manage
+  /admin/teams/{id}:
+    delete:
+      summary: Archive team
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Archived
+        "403":
+          description: Requires teams:manage
+  /admin/teams/{id}/members:
+    post:
+      summary: Add member to team
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: { type: string }
+              required: [userId]
+      responses:
+        "201":
+          description: Added
+        "403":
+          description: Requires teams:manage
+    delete:
+      summary: Remove member from team
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: { type: string }
+              required: [userId]
+      responses:
+        "204":
+          description: Removed
+        "403":
+          description: Requires teams:manage
+  /admin/settings:
+    get:
+      summary: Get org settings including AI config
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Settings
+        "403":
+          description: Requires org:manage
+    patch:
+      summary: Update org settings and AI automation policy (FR-ADM-03)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                aiConfig:
+                  type: object
+                  properties:
+                    enabledAgents:
+                      type: array
+                      items: { type: string }
+                    autoSendPolicy:
+                      type: string
+                      enum: [manual, low_risk_auto, full_auto]
+                    autoApproveKnowledgeCategories:
+                      type: array
+                      items: { type: string }
+      responses:
+        "200":
+          description: Settings updated (audited as config_change)
+        "403":
+          description: Requires org:manage and ai:configure
+  /admin/usage:
+    get:
+      summary: Usage overview per AI feature (agent tasks, sessions, syncs, conflicts)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Usage
+        "403":
+          description: Requires org:manage and analytics:view_org
+  /admin/audit-logs:
+    get:
+      summary: Immutable audit log with filters (FR-SEC-03)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: resourceType
+          in: query
+          schema: { type: string }
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: actorId
+          in: query
+          schema: { type: string }
+        - name: actorType
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          schema: { type: string }
+        - name: to
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+        - name: offset
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Audit events with pagination
+        "403":
+          description: Requires audit:view
+  /admin/blueprints:
+    get:
+      summary: List saved org configuration blueprints
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Blueprints
+        "403":
+          description: Requires org:manage
+    post:
+      summary: Save current org settings as a blueprint
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+      responses:
+        "201":
+          description: Created
+        "403":
+          description: Requires org:manage
+  /admin/blueprints/{id}/deploy:
+    post:
+      summary: Deploy blueprint (restore org settings and AI config)
+      tags: [admin]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deployed (audited as config_change)
+        "403":
+          description: Requires org:manage
+
 components:
   schemas:
     HealthStatus:
