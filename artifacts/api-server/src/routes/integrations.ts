@@ -19,6 +19,7 @@ import {
 } from "@workspace/db/schema";
 import { authorize } from "../middlewares/rbac";
 import { ValidationError, NotFoundError } from "../middlewares/error-handler";
+import { writeAudit, actorFromRequest } from "../services/audit/service";
 import {
   createConnection,
   listConnections,
@@ -139,6 +140,15 @@ router.post(
         accountEmail: tokens.accountEmail,
         hubUrl: tokens.hubUrl,
       });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "create",
+        resourceType: "integration_connection",
+        resourceId: conn.id,
+        summary: `Connected ${parsed.name ?? "HubSpot"} via OAuth`,
+        critical: true,
+      });
       res.status(201).json({ data: sanitizeConnection(conn) });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid OAuth callback", err.issues));
@@ -167,6 +177,16 @@ router.post(
         syncDirection: parsed.syncDirection,
         conflictPolicy: parsed.conflictPolicy,
       });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "create",
+        resourceType: "integration_connection",
+        resourceId: conn.id,
+        summary: `Created integration connection: ${parsed.name}`,
+        details: { provider: parsed.provider, authType: parsed.authType },
+        critical: true,
+      });
       res.status(201).json({ data: sanitizeConnection(conn) });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid integration connection", err.issues));
@@ -184,6 +204,16 @@ router.patch(
     try {
       const parsed = updateConnectionSchema.parse(req.body);
       const conn = await updateConnection(req.user!.orgId, String(req.params.id), parsed);
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "update",
+        resourceType: "integration_connection",
+        resourceId: conn.id,
+        summary: `Updated integration connection: ${conn.name}`,
+        details: parsed,
+        critical: true,
+      });
       res.json({ data: sanitizeConnection(conn) });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid connection update", err.issues));
@@ -198,6 +228,15 @@ router.delete(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await archiveConnection(req.user!.orgId, String(req.params.id));
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "archive",
+        resourceType: "integration_connection",
+        resourceId: String(req.params.id),
+        summary: "Archived integration connection",
+        critical: true,
+      });
       res.status(204).send();
     } catch (err) {
       next(err);
@@ -211,6 +250,23 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const result = await runSync(req.user!.orgId, String(req.params.id), "manual");
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "sync",
+        resourceType: "integration_sync",
+        resourceId: result.sync.id,
+        summary: `Manual sync ${result.sync.status}: read ${result.sync.recordsRead}, created ${result.sync.recordsCreated}, updated ${result.sync.recordsUpdated}, conflicts ${result.sync.conflictsDetected}`,
+        details: {
+          connectionId: String(req.params.id),
+          status: result.sync.status,
+          recordsRead: result.sync.recordsRead,
+          recordsCreated: result.sync.recordsCreated,
+          recordsUpdated: result.sync.recordsUpdated,
+          conflictsDetected: result.sync.conflictsDetected,
+        },
+        critical: true,
+      });
       res.json({ data: result.sync });
     } catch (err) {
       next(err);
@@ -296,6 +352,16 @@ router.post(
         notes: parsed.notes ?? null,
         userId: req.user!.id,
       });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "update",
+        resourceType: "field_conflict",
+        resourceId: String(req.params.id),
+        summary: `Resolved field conflict (winner: ${parsed.resolution})`,
+        details: parsed,
+        critical: true,
+      });
       res.json({ data: { ok: true } });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid resolution", err.issues));
@@ -317,6 +383,16 @@ router.post(
       await dismissConflict(req.user!.orgId, String(req.params.id), {
         notes: parsed.notes ?? null,
         userId: req.user!.id,
+      });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "update",
+        resourceType: "field_conflict",
+        resourceId: String(req.params.id),
+        summary: "Dismissed field conflict",
+        details: parsed,
+        critical: true,
       });
       res.json({ data: { ok: true } });
     } catch (err) {

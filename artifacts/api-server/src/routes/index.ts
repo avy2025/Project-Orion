@@ -14,6 +14,7 @@ import analyticsRouter from "./analytics";
 import notificationsRouter from "./notifications";
 import integrationsRouter from "./integrations";
 import documentsRouter from "./documents";
+import adminRouter from "./admin";
 import { authenticate } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -37,5 +38,6 @@ router.use(analyticsRouter);
 router.use(notificationsRouter);
 router.use(integrationsRouter);
 router.use(documentsRouter);
+router.use(adminRouter);
 
 export default router;

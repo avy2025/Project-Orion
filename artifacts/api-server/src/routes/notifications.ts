@@ -12,6 +12,7 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { authorize } from "../middlewares/rbac";
 import type { IdRequest } from "../lib/http";
+import { writeAudit, actorFromRequest } from "../services/audit/service";
 import {
   listNotifications,
   markRead,
@@ -45,6 +46,15 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const result = await markAllRead(req.user!.orgId, req.user!.id);
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "update",
+        resourceType: "notification",
+        resourceId: req.user!.id,
+        summary: `Marked ${result.updated} notifications as read`,
+        details: { updated: result.updated },
+      });
       res.json({ data: result });
     } catch (err) {
       next(err);
@@ -62,6 +72,14 @@ router.post(
         req.params.id,
         req.user!.id,
       );
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "update",
+        resourceType: "notification",
+        resourceId: notification.id,
+        summary: `Marked notification read: ${notification.title}`,
+      });
       res.json({ data: notification });
     } catch (err) {
       next(err);

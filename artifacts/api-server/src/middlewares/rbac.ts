@@ -97,6 +97,11 @@ export const PERMISSIONS = {
   // Content Library / Repository (PRD §10.9)
   "documents:view": 10,
   "documents:create": 50,
+  "documents:update": 50,
+  "documents:archive": 70,
+
+  // Outreach opt-out (UC-02 F2) — consent management is elevated
+  "outreach:opt_out": 50,
 
   // Analytics (FR-ANA-01)
   "analytics:view_own": 10,

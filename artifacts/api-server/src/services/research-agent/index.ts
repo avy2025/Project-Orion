@@ -220,6 +220,16 @@ export async function rejectFinding(
         updatedAt: new Date(),
       })
       .where(and(eq(knowledgeFacts.id, finding.factId), eq(knowledgeFacts.orgId, orgId)));
+
+    await db.insert(auditLogs).values({
+      orgId,
+      actorId: "system",
+      actorType: "system",
+      action: "reject",
+      resourceType: "knowledge_fact",
+      resourceId: finding.factId,
+      summary: `Research rejection: ${finding.title ?? "finding"} archived`,
+    });
   }
 
   await db

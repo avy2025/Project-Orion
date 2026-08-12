@@ -119,6 +119,7 @@ router.patch(
         req.user!.orgId,
         req.params.id,
         parsed.status,
+        req.user!.id,
       );
       res.json({ data: campaign });
     } catch (err) {
@@ -282,7 +283,7 @@ const optOutSchema = z.object({
 
 router.post(
   "/campaigns/:id/messages/:messageId/opt-out",
-  authorize("outreach:view"),
+  authorize("outreach:opt_out"),
   async (req: CampaignMessageRequest, res: Response, next: NextFunction) => {
     try {
       const parsed = optOutSchema.parse(req.body ?? {});

@@ -27,6 +27,7 @@ import {
   evidence,
   factEvidence,
   auditLogs,
+  organizations,
 } from "@workspace/db/schema";
 import {
   BusinessRuleError,
@@ -50,6 +51,7 @@ import type {
   PersonalizationElement,
   MessageApprovalState,
 } from "./types";
+import { writeAudit } from "../audit/service";
 
 // ─── Campaign lifecycle ─────────────────────────────────────────────────────
 
@@ -88,6 +90,16 @@ export async function createCampaign(
   if (input.contactIds && input.contactIds.length > 0) {
     await enrollRecipients(input.orgId, row.id, input.contactIds);
   }
+
+  await writeAudit({
+    orgId: input.orgId,
+    actorId: input.ownerId,
+    action: "create",
+    resourceType: "campaign",
+    resourceId: row.id,
+    summary: `Created campaign: ${row.name}`,
+    details: { channelType: row.channelType, status: row.status },
+  });
 
   return toCampaignView(row, {
     enrolled: input.contactIds?.length ?? 0,
@@ -141,6 +153,7 @@ export async function setCampaignStatus(
   orgId: string,
   campaignId: string,
   status: CampaignStatus,
+  actorId: string | null = null,
 ): Promise<CampaignView> {
   const patch: Record<string, unknown> = { status };
   if (status === "active" || status === "completed") {
@@ -151,6 +164,15 @@ export async function setCampaignStatus(
     .update(campaigns)
     .set(patch)
     .where(and(eq(campaigns.orgId, orgId), eq(campaigns.id, campaignId)));
+  await writeAudit({
+    orgId,
+    actorId,
+    action: "update",
+    resourceType: "campaign",
+    resourceId: campaignId,
+    summary: `Campaign status → ${status}`,
+    details: { status },
+  });
   return getCampaign(orgId, campaignId);
 }
 
@@ -358,10 +380,33 @@ export async function sendMessage(
   if (row.approvalState === "sent") {
     throw new BusinessRuleError("This message has already been sent.");
   }
-  if (row.approvalState !== "approved") {
-    throw new BusinessRuleError(
-      "AI-generated outreach requires approval before it can be sent (FR-OUT-02).",
-    );
+
+if (row.approvalState !== "approved") {
+      // FR-ADM-03 / FR-OUT-02: the org's AI automation policy may auto-approve
+      // drafts. `manual` (default) always requires a human approver; higher
+      // policies auto-send based on the model's confidence on the draft
+      // (confidenceScore is 0–100).
+      const policy = await getAutoSendPolicy(orgId);
+      const confidence = row.confidenceScore ?? 0;
+      const eligible =
+        policy === "full_auto" ||
+        (policy === "low_risk_auto" && confidence >= 80);
+
+      if (eligible && row.approvalState !== "rejected") {
+      await db
+        .update(outreachMessages)
+        .set({ approvalState: "approved" })
+        .where(
+          and(
+            eq(outreachMessages.orgId, orgId),
+            eq(outreachMessages.id, messageId),
+          ),
+        );
+    } else {
+      throw new BusinessRuleError(
+        "AI-generated outreach requires approval before it can be sent (FR-OUT-02).",
+      );
+    }
   }
 
   const recipient = await getRecipientRow(orgId, row.recipientId);
@@ -958,4 +1003,16 @@ async function logAudit(
     resourceId,
     summary: `Campaign outreach ${action}: ${resourceType} ${resourceId}`,
   });
+}
+
+/** Read the org's AI automation policy (FR-ADM-03). */
+async function getAutoSendPolicy(
+  orgId: string,
+): Promise<"manual" | "low_risk_auto" | "full_auto"> {
+  const [org] = await db
+    .select({ aiConfig: organizations.aiConfig })
+    .from(organizations)
+    .where(eq(organizations.id, orgId))
+    .limit(1);
+  return org?.aiConfig?.autoSendPolicy ?? "manual";
 }

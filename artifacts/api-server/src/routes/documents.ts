@@ -11,6 +11,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import { authorize } from "../middlewares/rbac";
 import { ValidationError } from "../middlewares/error-handler";
+import { writeAudit, actorFromRequest } from "../services/audit/service";
 import {
   listDocuments,
   listFolders,
@@ -79,6 +80,14 @@ router.post(
     try {
       const parsed = createFolderSchema.parse(req.body);
       const folder = await createFolder(req.user!.orgId, req.user!.id, parsed.name);
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "create",
+        resourceType: "document_folder",
+        resourceId: folder.id,
+        summary: `Created folder: ${folder.name}`,
+      });
       res.status(201).json({ data: folder });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid folder", err.issues));
@@ -114,6 +123,14 @@ router.post(
         contentType: parsed.contentType,
         content: parsed.content,
       });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "create",
+        resourceType: "document",
+        resourceId: doc.id,
+        summary: `Created document: ${doc.title}`,
+      });
       res.status(201).json({ data: doc });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid document", err.issues));
@@ -139,6 +156,15 @@ router.post(
         parsed.sessionId,
         { folderId: parsed.folderId ?? null },
       );
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "create",
+        resourceType: "document",
+        resourceId: doc.id,
+        summary: `Exported research session ${parsed.sessionId} to Content Library`,
+        details: { sourceSessionId: parsed.sessionId },
+      });
       res.status(201).json({ data: doc });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid export request", err.issues));
@@ -201,7 +227,7 @@ const updateDocSchema = createDocSchema.partial().and(
 
 router.patch(
   "/documents/:id",
-  authorize("documents:create"),
+  authorize("documents:update"),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = updateDocSchema.parse(req.body);
@@ -213,6 +239,15 @@ router.patch(
         tags: parsed.tags,
         content: parsed.content,
       });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "update",
+        resourceType: "document",
+        resourceId: doc.id,
+        summary: `Updated document: ${doc.title}`,
+        details: parsed,
+      });
       res.json({ data: doc });
     } catch (err) {
       if (err instanceof z.ZodError) next(new ValidationError("Invalid document update", err.issues));
@@ -223,10 +258,19 @@ router.patch(
 
 router.delete(
   "/documents/:id",
-  authorize("documents:create"),
+  authorize("documents:archive"),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await archiveDocument(req.user!.orgId, String(req.params.id));
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "archive",
+        resourceType: "document",
+        resourceId: String(req.params.id),
+        summary: "Archived document",
+        critical: true,
+      });
       res.status(204).send();
     } catch (err) {
       next(err);

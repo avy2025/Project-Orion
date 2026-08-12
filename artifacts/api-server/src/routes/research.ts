@@ -10,6 +10,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import { authorize } from "../middlewares/rbac";
 import { ValidationError, NotFoundError } from "../middlewares/error-handler";
+import { writeAudit, actorFromRequest } from "../services/audit/service";
 import {
   createAndRun,
   getSession,
@@ -45,7 +46,7 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = createSessionSchema.parse(req.body);
-      const session = await createAndRun({
+const session = await createAndRun({
         orgId: req.user!.orgId,
         userId: req.user!.id,
         planType: parsed.planType,
@@ -54,6 +55,15 @@ router.post(
         query: parsed.query ?? null,
         companyId: parsed.companyId ?? null,
         companyName: parsed.companyName ?? null,
+      });
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId: req.user!.orgId,
+        action: "create",
+        resourceType: "research_session",
+        resourceId: session.id,
+        summary: `Started research session: ${session.title}`,
+        details: { planType: parsed.planType },
       });
       res.status(201).json({ data: session });
     } catch (err) {

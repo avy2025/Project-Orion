@@ -26,6 +26,7 @@ import {
   BusinessRuleError,
   ValidationError,
 } from "../middlewares/error-handler";
+import { writeAudit, actorFromRequest } from "../services/audit/service";
 import type { IdRequest } from "../lib/http";
 
 const router = Router();
@@ -191,9 +192,20 @@ router.post(
       }
 
       // 2. Pre-existing evidence ids (BR-SW-03 requires ≥1 evidence reference).
+      //    Org-scoped: verify every referenced evidence record belongs to this org
+      //    to prevent cross-tenant linking (SRS §14.10 tenant isolation).
       if (Array.isArray(evidenceIds) && evidenceIds.length > 0) {
-        for (const eId of evidenceIds) {
-          linkedEvidenceIds.push(eId);
+        const preExisting = evidenceIds.filter(
+          (eId: string) => !linkedEvidenceIds.includes(eId),
+        );
+        if (preExisting.length > 0) {
+          const rows = await db
+            .select({ id: evidence.id })
+            .from(evidence)
+            .where(
+              and(eq(evidence.orgId, orgId), inArray(evidence.id, preExisting)),
+            );
+          linkedEvidenceIds.push(...rows.map((r) => r.id));
         }
       }
 
@@ -404,6 +416,16 @@ router.post(
       });
 
       const [item] = await db.insert(evidence).values(parsed).returning();
+
+      await writeAudit({
+        ...actorFromRequest(req),
+        orgId,
+        action: "create",
+        resourceType: "evidence",
+        resourceId: item.id,
+        summary: `Added evidence: ${item.sourceName ?? item.sourceUrl ?? item.id}`,
+        details: { sourceType: item.sourceType },
+      });
 
       res.status(201).json({ data: item });
     } catch (err) {
