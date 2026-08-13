@@ -368,7 +368,28 @@ export default function Integrations() {
                 )}
 
                 {/* ── Connection cards ── */}
-                {conns.length === 0 && (
+                {connsQ.isLoading && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
+                    <Loader2 size={30} className="text-[#D1D5DB] animate-spin" />
+                    <p className="text-[14px] text-[#9CA3AF]">Loading connections…</p>
+                  </div>
+                )}
+
+                {connsQ.isError && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
+                    <AlertTriangle size={30} className="text-[#EF4444]" />
+                    <p className="text-[14px] font-medium text-[#111827]">Connections could not be loaded</p>
+                    <p className="text-[12px] text-[#9CA3AF]">Orion couldn't reach the API.</p>
+                    <button
+                      onClick={() => connsQ.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <RefreshCw size={12} /> Retry
+                    </button>
+                  </div>
+                )}
+
+                {!connsQ.isLoading && !connsQ.isError && conns.length === 0 && (
                   <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
                     <Plug size={30} className="text-[#D1D5DB]" />
                     <p className="text-[14px] text-[#9CA3AF]">No connections yet</p>
@@ -463,7 +484,28 @@ export default function Integrations() {
                   Neither system's value is ever overwritten silently — every conflict awaits an explicit decision.
                 </div>
 
-                {openConflicts.length === 0 && (
+                {conflictsQ.isLoading && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-14 flex flex-col items-center gap-3">
+                    <Loader2 size={28} className="text-[#D1D5DB] animate-spin" />
+                    <p className="text-[14px] text-[#9CA3AF]">Checking for conflicts…</p>
+                  </div>
+                )}
+
+                {conflictsQ.isError && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-14 flex flex-col items-center gap-3">
+                    <AlertTriangle size={28} className="text-[#EF4444]" />
+                    <p className="text-[14px] font-medium text-[#111827]">Conflicts could not be loaded</p>
+                    <p className="text-[12px] text-[#9CA3AF]">Orion couldn't reach the API.</p>
+                    <button
+                      onClick={() => conflictsQ.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <RefreshCw size={12} /> Retry
+                    </button>
+                  </div>
+                )}
+
+                {!conflictsQ.isLoading && !conflictsQ.isError && openConflicts.length === 0 && (
                   <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-14 flex flex-col items-center gap-3">
                     <GitMerge size={28} className="text-[#D1D5DB]" />
                     <p className="text-[14px] text-[#9CA3AF]">No open conflicts</p>

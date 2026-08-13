@@ -20,6 +20,7 @@ import {
   Clock,
   AlertTriangle,
   Loader2,
+  Filter,
 } from "lucide-react";
 import {
   AreaChart,
@@ -298,7 +299,13 @@ export default function Analytics() {
               <div className="col-span-4">
                 <Card title="Pipeline Funnel">
                   <div className="p-4 space-y-2">
-                    {funnelStages.map(({ stage, count, value, color, pct }, i) => (
+                    {funnelStages.length === 0 ? (
+                      <div className="flex flex-col items-center gap-2 py-8">
+                        <Filter size={22} className="text-[#D1D5DB]" />
+                        <p className="text-[12px] text-[#9CA3AF] text-center">No pipeline stages yet.</p>
+                      </div>
+                    ) : (
+                    funnelStages.map(({ stage, count, value, color, pct }, i) => (
                       <div key={stage}>
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-[12px] font-medium text-[#374151]">{stage}</span>
@@ -324,7 +331,8 @@ export default function Analytics() {
                           </div>
                         )}
                       </div>
-                    ))}
+                    ))
+                    )}
                   </div>
                 </Card>
               </div>

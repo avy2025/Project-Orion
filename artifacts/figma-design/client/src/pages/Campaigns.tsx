@@ -35,6 +35,8 @@ import {
   Loader2,
   Lightbulb,
   Check,
+  AlertTriangle,
+  RefreshCw,
   type LucideIcon,
 } from "lucide-react";
 
@@ -607,6 +609,46 @@ export default function Campaigns() {
     onError: (e: Error) => toast({ title: "Follow-up evaluation failed", description: e.message, variant: "destructive" }),
   });
 
+  if (listQuery.isLoading && !selected) {
+    return (
+      <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
+        <Sidebar activePage="campaigns" />
+        <div className="flex flex-col flex-1 min-w-0 pl-[260px]">
+          <Header />
+          <main className="flex-1 overflow-y-auto flex items-center justify-center">
+            <div className="text-center space-y-3 flex items-center justify-center gap-2 text-[#9CA3AF]">
+              <Loader2 size={20} className="animate-spin" />
+              <p className="text-[14px]">Loading campaigns…</p>
+            </div>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  if (listQuery.isError && !selected) {
+    return (
+      <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
+        <Sidebar activePage="campaigns" />
+        <div className="flex flex-col flex-1 min-w-0 pl-[260px]">
+          <Header />
+          <main className="flex-1 overflow-y-auto flex items-center justify-center">
+            <div className="text-center space-y-3">
+              <AlertTriangle size={32} className="text-[#EF4444] mx-auto" />
+              <p className="text-[14px] font-medium text-[#111827]">Campaigns could not be loaded</p>
+              <p className="text-[13px] text-[#9CA3AF] max-w-[380px] mx-auto">
+                Orion couldn't reach the API. Check that the server is running and try again.
+              </p>
+              <button onClick={listRefetch} className="inline-flex items-center gap-2 bg-[#111827] hover:bg-[#1F2937] text-white text-[13px] font-medium rounded-lg px-4 py-2 transition-colors">
+                <RefreshCw size={14} /> Retry
+              </button>
+            </div>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
   if (!selected) {
     return (
       <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
@@ -841,7 +883,16 @@ export default function Campaigns() {
                   </div>
                   <div className="p-3 space-y-3 max-h-[520px] overflow-y-auto">
                     {listQuery.isLoading && <p className="text-[12px] text-[#9CA3AF] py-4 text-center">Loading…</p>}
-                    {visibleMessages.length > 0 ? visibleMessages.map((m) => (
+                    {outreachQuery.isError && (
+                      <div className="flex flex-col items-center gap-2 py-8">
+                        <AlertTriangle size={22} className="text-[#EF4444]" />
+                        <p className="text-[12px] text-[#9CA3AF] text-center">Messages could not be loaded.</p>
+                        <button onClick={() => outreachQuery.refetch()} className="flex items-center gap-1.5 text-[11px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors">
+                          <RefreshCw size={11} /> Retry
+                        </button>
+                      </div>
+                    )}
+                    {!outreachQuery.isError && visibleMessages.length > 0 ? visibleMessages.map((m) => (
                       <MessageCard
                         key={m.id}
                         message={m}

@@ -438,6 +438,9 @@ export default function Repository() {
                         </div>
                       );
                     })}
+                    {!docsQ.isLoading && !docsQ.isError && docs.length === 0 && (
+                      <p className="px-4 py-3 text-[12px] text-[#9CA3AF]">No documents yet.</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -496,6 +499,18 @@ export default function Repository() {
                     <Loader2 size={28} className="text-[#D1D5DB] animate-spin" />
                     <p className="text-[14px] text-[#9CA3AF]">Loading documents…</p>
                   </div>
+                ) : docsQ.isError ? (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
+                    <AlertTriangle size={28} className="text-[#EF4444]" />
+                    <p className="text-[14px] font-medium text-[#111827]">Documents could not be loaded</p>
+                    <p className="text-[12px] text-[#9CA3AF]">Orion couldn't reach the API. Try again.</p>
+                    <button
+                      onClick={() => docsQ.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <Loader2 size={12} /> Retry
+                    </button>
+                  </div>
                 ) : view === "grid" ? (
                   <div className="grid grid-cols-2 gap-3">
                     {docs.map((d) => (
@@ -510,7 +525,7 @@ export default function Repository() {
                   </div>
                 )}
 
-                {!docsQ.isLoading && docs.length === 0 && (
+                {!docsQ.isLoading && !docsQ.isError && docs.length === 0 && (
                   <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
                     <FileText size={32} className="text-[#D1D5DB]" />
                     <p className="text-[14px] text-[#9CA3AF]">No documents match this filter</p>
@@ -541,9 +556,26 @@ export default function Repository() {
                     </div>
                   </div>
 
-                  {!selected ? (
+                  {detailQ.isLoading && !selected ? (
                     <div className="px-4 py-10 flex flex-col items-center gap-2">
                       <Loader2 size={20} className="text-[#D1D5DB] animate-spin" />
+                      <p className="text-[12px] text-[#9CA3AF]">Loading document…</p>
+                    </div>
+                  ) : detailQ.isError ? (
+                    <div className="px-4 py-10 flex flex-col items-center gap-2 text-center">
+                      <AlertTriangle size={20} className="text-[#EF4444]" />
+                      <p className="text-[12px] font-medium text-[#111827]">Document could not be loaded</p>
+                      <p className="text-[11px] text-[#9CA3AF]">It may have been removed, or Orion can't reach the API.</p>
+                      <button
+                        onClick={() => detailQ.refetch()}
+                        className="flex items-center gap-1.5 text-[11px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors mt-1"
+                      >
+                        <Loader2 size={11} /> Retry
+                      </button>
+                    </div>
+                  ) : !selected ? (
+                    <div className="px-4 py-10 flex flex-col items-center gap-2">
+                      <FileText size={20} className="text-[#D1D5DB]" />
                       <p className="text-[12px] text-[#9CA3AF]">Select a document</p>
                     </div>
                   ) : detailQ.isLoading ? (

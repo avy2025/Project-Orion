@@ -48,13 +48,18 @@ router.get(
       const end = req.query.end as string;
       const maxHops = Number(req.query.max_hops) || 3;
       if (!start || !end) {
-        res.status(400).json({ error: "start and end are required" });
+        res.status(400).json({
+          error: { code: "MISSING_PARAMS", message: "start and end are required" },
+        });
         return;
       }
       const path = await findPath(req.user!.orgId, start, end, maxHops);
       if (!path) {
         res.status(404).json({
-          error: "No path found within the hop limit (FR-RG-02).",
+          error: {
+            code: "PATH_NOT_FOUND",
+            message: "No path found within the hop limit (FR-RG-02).",
+          },
         });
         return;
       }

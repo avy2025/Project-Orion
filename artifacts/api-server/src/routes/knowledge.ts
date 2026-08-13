@@ -173,50 +173,69 @@ router.post(
         modifiedBy: req.user!.id,
       });
 
-      const [fact] = await db.insert(knowledgeFacts).values(parsedFact).returning();
+      // BR-SW-03: every fact must be traceable to ≥1 Evidence object. The fact
+      // insert, evidence creation, and link insert run in one transaction so a
+      // rule violation rolls back the fact rather than leaving an orphan row.
+      const { fact, linkedEvidenceIds } = await db.transaction(async (tx) => {
+        const [fact] = await tx.insert(knowledgeFacts).values(parsedFact).returning();
 
-      // Collect evidence ids to link: inline-created evidence takes precedence.
-      const linkedEvidenceIds: string[] = [];
+        // Collect evidence ids to link: inline-created evidence takes precedence.
+        const linkedEvidenceIds: string[] = [];
 
-      // 1. Inline evidence objects (created in the same request, FR-RC-02).
-      if (Array.isArray(evidenceInputs) && evidenceInputs.length > 0) {
-        for (const item of evidenceInputs) {
-          const parsedEvidence = insertEvidenceSchema.parse({
-            ...item,
-            orgId,
-            collectedBy: item.collectedBy || req.user!.displayName,
-          });
-          const [created] = await db.insert(evidence).values(parsedEvidence).returning();
-          linkedEvidenceIds.push(created.id);
+        // 1. Inline evidence objects (created in the same request, FR-RC-02).
+        if (Array.isArray(evidenceInputs) && evidenceInputs.length > 0) {
+          for (const item of evidenceInputs) {
+            const parsedEvidence = insertEvidenceSchema.parse({
+              ...item,
+              orgId,
+              collectedBy: item.collectedBy || req.user!.displayName,
+            });
+            const [created] = await tx
+              .insert(evidence)
+              .values(parsedEvidence)
+              .returning();
+            linkedEvidenceIds.push(created.id);
+          }
         }
-      }
 
-      // 2. Pre-existing evidence ids (BR-SW-03 requires ≥1 evidence reference).
-      //    Org-scoped: verify every referenced evidence record belongs to this org
-      //    to prevent cross-tenant linking (SRS §14.10 tenant isolation).
-      if (Array.isArray(evidenceIds) && evidenceIds.length > 0) {
-        const preExisting = evidenceIds.filter(
-          (eId: string) => !linkedEvidenceIds.includes(eId),
-        );
-        if (preExisting.length > 0) {
-          const rows = await db
-            .select({ id: evidence.id })
-            .from(evidence)
-            .where(
-              and(eq(evidence.orgId, orgId), inArray(evidence.id, preExisting)),
-            );
-          linkedEvidenceIds.push(...rows.map((r) => r.id));
+        // 2. Pre-existing evidence ids (BR-SW-03 requires ≥1 evidence reference).
+        //    Org-scoped: verify every referenced evidence record belongs to this org
+        //    to prevent cross-tenant linking (SRS §14.10 tenant isolation).
+        if (Array.isArray(evidenceIds) && evidenceIds.length > 0) {
+          const preExisting = evidenceIds.filter(
+            (eId: string) => !linkedEvidenceIds.includes(eId),
+          );
+          if (preExisting.length > 0) {
+            const rows = await tx
+              .select({ id: evidence.id })
+              .from(evidence)
+              .where(
+                and(eq(evidence.orgId, orgId), inArray(evidence.id, preExisting)),
+              );
+            linkedEvidenceIds.push(...rows.map((r) => r.id));
+          }
         }
-      }
 
-      if (linkedEvidenceIds.length > 0) {
-        await db.insert(factEvidence).values(
+        // BR-SW-03 enforcement: no evidence, no fact.
+        if (linkedEvidenceIds.length === 0) {
+          throw new BusinessRuleError(
+            "A knowledge fact must be traceable to at least one Evidence object (BR-SW-03)",
+            {
+              factId: fact.id,
+              provided: { evidenceIds, evidence: evidenceInputs },
+            },
+          );
+        }
+
+        await tx.insert(factEvidence).values(
           linkedEvidenceIds.map((evidenceId) => ({
             factId: fact.id,
             evidenceId,
           })),
         );
-      }
+
+        return { fact, linkedEvidenceIds };
+      });
 
       await db.insert(auditLogs).values({
         orgId,

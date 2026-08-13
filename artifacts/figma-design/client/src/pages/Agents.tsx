@@ -396,6 +396,18 @@ export default function Agents() {
                   <div className="flex items-center justify-center gap-2 py-12 text-[12px] text-[#9CA3AF]">
                     <Loader size={14} className="animate-spin text-[#8B5CF6]" /> Loading agent fleet…
                   </div>
+                ) : fleetQuery.isError ? (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] px-4 py-10 flex flex-col items-center gap-3 text-center">
+                    <AlertTriangle size={24} className="text-[#EF4444]" />
+                    <p className="text-[13px] font-medium text-[#111827]">Agent fleet could not be loaded</p>
+                    <p className="text-[12px] text-[#9CA3AF]">Orion couldn't reach the API. The fleet auto-refreshes, so it may recover on its own.</p>
+                    <button
+                      onClick={() => fleetQuery.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <RefreshCw size={12} /> Retry
+                    </button>
+                  </div>
                 ) : filtered.length === 0 ? (
                   <div className="bg-white border border-[#E5E7EB] rounded-[12px] px-4 py-10 text-center text-[12px] text-[#9CA3AF]">
                     No agents match this filter. Run a research investigation to see orchestrated activity.
@@ -535,7 +547,12 @@ export default function Agents() {
                     <span className="text-[11px] font-medium uppercase tracking-[0.44px] text-[#596374]">Task Queue</span>
                     <span className="text-[11px] text-[#9CA3AF]">{tasks.filter((t) => t.status === "running" || t.status === "queued").length} pending</span>
                   </div>
-                  {tasks.length === 0 ? (
+                  {queueQuery.isError ? (
+                    <div className="px-4 py-6 text-[11px] text-[#EF4444] text-center">
+                      Task queue could not be loaded.{" "}
+                      <button onClick={() => queueQuery.refetch()} className="underline hover:no-underline font-medium">Retry</button>
+                    </div>
+                  ) : tasks.length === 0 ? (
                     <div className="px-4 py-6 text-[11px] text-[#9CA3AF] text-center">No agent tasks in the queue yet. Run a research investigation to see orchestrated tasks.</div>
                   ) : (
                   <div className="divide-y divide-[#F3F4F6]">

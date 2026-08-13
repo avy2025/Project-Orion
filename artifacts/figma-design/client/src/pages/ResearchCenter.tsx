@@ -446,6 +446,15 @@ export default function ResearchCenter() {
               <div className="flex items-center justify-center h-64 text-[#596374]">
                 <Loader2 size={18} className="animate-spin mr-2" /> Loading research center...
               </div>
+            ) : listQuery.isError && !session ? (
+              <div className="bg-white border border-[#E5E7EB] rounded-[12px] p-10 text-center">
+                <AlertCircle size={32} className="mx-auto mb-3 text-red-400" />
+                <h2 className="text-[16px] font-semibold text-black mb-1">Research center could not be loaded</h2>
+                <p className="text-[13px] text-[#596374] mb-4">Orion couldn't reach the API.</p>
+                <button onClick={() => listQuery.refetch()} className="h-9 px-4 text-[13px] font-semibold text-white bg-black rounded-lg hover:bg-[#1F2937] flex items-center gap-1.5 mx-auto">
+                  <RefreshCw size={14} /> Retry
+                </button>
+              </div>
             ) : nothingSelected ? (
               <div className="bg-white border border-[#E5E7EB] rounded-[12px] p-10 text-center">
                 <Brain size={32} className="text-indigo-500 mx-auto mb-3" />
@@ -766,6 +775,14 @@ export default function ResearchCenter() {
                     )}
                   </SectionCard>
                 </div>
+              </div>
+            ) : sessionQuery.isError && !session ? (
+              <div className="bg-white border border-[#E5E7EB] rounded-[12px] p-10 text-center text-[#596374]">
+                <AlertCircle size={28} className="mx-auto mb-3 text-red-400" />
+                <p className="text-[13px] font-semibold text-black">Session could not be loaded.</p>
+                <button onClick={() => sessionQuery.refetch()} className="mt-4 h-8 px-3 text-[12px] font-semibold text-white bg-black rounded-lg hover:bg-[#1F2937] flex items-center gap-1.5 mx-auto">
+                  <RefreshCw size={12} /> Retry
+                </button>
               </div>
             ) : (
               <div className="bg-white border border-[#E5E7EB] rounded-[12px] p-10 text-center text-[#596374]">

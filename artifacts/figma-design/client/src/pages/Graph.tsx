@@ -416,6 +416,30 @@ export default function Graph() {
                       <div className="absolute inset-0 flex items-center justify-center">
                         <p className="text-[13px] text-[#9CA3AF]">Loading graph…</p>
                       </div>
+                    ) : graphQuery.isError ? (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                        <AlertTriangle size={22} className="text-[#EF4444] mb-2" />
+                        <p className="text-[13px] font-medium text-[#111827]">Graph could not be loaded</p>
+                        <p className="text-[12px] text-[#9CA3AF] mt-1 max-w-[360px]">
+                          Orion couldn't reach the API to build the relationship graph.
+                        </p>
+                        <button
+                          onClick={() => queryClient.invalidateQueries({ queryKey: ["/api/graph"] })}
+                          className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors mt-4"
+                        >
+                          <RefreshCw size={12} /> Retry
+                        </button>
+                      </div>
+                    ) : placed.length === 0 ? (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                        <Network size={22} className="text-[#9CA3AF] mb-2" />
+                        <p className="text-[13px] font-medium text-[#111827]">No relationship data yet</p>
+                        <p className="text-[12px] text-[#9CA3AF] mt-1 max-w-[360px]">
+                          Run a research session or add companies to build the first evidence-backed
+                          connections. Nodes will appear here once accounts, contacts, and
+                          technologies are linked.
+                        </p>
+                      </div>
                     ) : (
                       <svg viewBox="0 0 860 540" width="100%" height="100%" className="relative" style={{ display: "block" }}>
                         {edges.map((e, i) => {

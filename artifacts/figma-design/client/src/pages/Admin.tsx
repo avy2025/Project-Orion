@@ -350,9 +350,23 @@ export default function Admin() {
             {tab === "overview" && (
               <div className="space-y-4">
                 {!ov ? (
-                  <div className="flex items-center justify-center py-16 text-[#9CA3AF] gap-2">
-                    <Loader2 size={16} className="animate-spin" /> Loading usage…
-                  </div>
+                  overview.isError ? (
+                    <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-14 flex flex-col items-center gap-3">
+                      <AlertTriangle size={26} className="text-[#EF4444]" />
+                      <p className="text-[13px] font-medium text-[#111827]">Usage overview could not be loaded</p>
+                      <p className="text-[12px] text-[#9CA3AF]">Orion couldn't reach the API.</p>
+                      <button
+                        onClick={() => overview.refetch()}
+                        className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                      >
+                        <RefreshCw size={12} /> Retry
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center py-16 text-[#9CA3AF] gap-2">
+                      <Loader2 size={16} className="animate-spin" /> Loading usage…
+                    </div>
+                  )
                 ) : (
                   <>
                     <div className="grid grid-cols-4 gap-4">
@@ -453,8 +467,23 @@ export default function Admin() {
                       </div>
                     </div>
                   ))}
-                  {users.length === 0 && (
+                  {usersQ.isLoading && (
                     <p className="text-[12px] text-[#9CA3AF] py-10 text-center">Loading users…</p>
+                  )}
+                  {usersQ.isError && (
+                    <div className="flex flex-col items-center gap-2 py-10 text-center">
+                      <AlertTriangle size={20} className="text-[#EF4444]" />
+                      <p className="text-[12px] font-medium text-[#111827]">Team members could not be loaded</p>
+                      <button
+                        onClick={() => usersQ.refetch()}
+                        className="flex items-center gap-1.5 text-[11px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                      >
+                        <RefreshCw size={11} /> Retry
+                      </button>
+                    </div>
+                  )}
+                  {!usersQ.isLoading && !usersQ.isError && users.length === 0 && (
+                    <p className="text-[12px] text-[#9CA3AF] py-10 text-center">No team members yet.</p>
                   )}
                 </div>
               </div>
@@ -463,7 +492,24 @@ export default function Admin() {
             {/* ── Teams ── */}
             {tab === "teams" && (
               <div className="space-y-4">
-                {teams.length === 0 && (
+                {teamsQ.isLoading && (
+                  <div className="flex items-center justify-center py-14 text-[#9CA3AF] gap-2">
+                    <Loader2 size={16} className="animate-spin" /> Loading teams…
+                  </div>
+                )}
+                {teamsQ.isError && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-12 flex flex-col items-center gap-3">
+                    <AlertTriangle size={26} className="text-[#EF4444]" />
+                    <p className="text-[13px] font-medium text-[#111827]">Teams could not be loaded</p>
+                    <button
+                      onClick={() => teamsQ.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <RefreshCw size={12} /> Retry
+                    </button>
+                  </div>
+                )}
+                {!teamsQ.isLoading && !teamsQ.isError && teams.length === 0 && (
                   <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-12 flex flex-col items-center gap-3">
                     <UserCog size={26} className="text-[#D1D5DB]" />
                     <p className="text-[13px] text-[#9CA3AF]">No teams yet</p>
@@ -489,7 +535,24 @@ export default function Admin() {
             )}
 
             {/* ── Settings & AI ── */}
-            {tab === "settings" && settings && (
+            {tab === "settings" && settingsQ.isLoading && (
+              <div className="flex items-center justify-center py-16 text-[#9CA3AF] gap-2">
+                <Loader2 size={16} className="animate-spin" /> Loading settings…
+              </div>
+            )}
+            {tab === "settings" && settingsQ.isError && (
+              <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-14 flex flex-col items-center gap-3">
+                <AlertTriangle size={26} className="text-[#EF4444]" />
+                <p className="text-[13px] font-medium text-[#111827]">Settings could not be loaded</p>
+                <button
+                  onClick={() => settingsQ.refetch()}
+                  className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                >
+                  <RefreshCw size={12} /> Retry
+                </button>
+              </div>
+            )}
+            {tab === "settings" && settings && !settingsQ.isError && (
               <div className="space-y-4">
                 <div className="bg-white border border-[#E5E7EB] rounded-[12px] p-5 shadow-[0px_2px_4px_rgba(0,0,0,0.02)]">
                   <p className="text-[13px] font-semibold text-[#111827] mb-4">Organization</p>
@@ -612,6 +675,11 @@ export default function Admin() {
                   </span>
                 </div>
                 <div className="divide-y divide-[#F3F4F6] max-h-[520px] overflow-y-auto">
+                  {auditQ.isLoading && (
+                    <div className="flex items-center justify-center gap-2 py-10 text-[#9CA3AF]">
+                      <Loader2 size={14} className="animate-spin" /> Loading audit trail…
+                    </div>
+                  )}
                   {auditResp?.data.map((a) => {
                     const st = ACTION_STYLE[a.action] ?? { color: "#6B7280", bg: "#F3F4F6" };
                     return (
@@ -632,7 +700,19 @@ export default function Admin() {
                       </div>
                     );
                   })}
-                  {auditResp && auditResp.data.length === 0 && (
+                  {auditQ.isError && (
+                    <div className="flex flex-col items-center gap-2 py-10 text-center">
+                      <AlertTriangle size={20} className="text-[#EF4444]" />
+                      <p className="text-[12px] font-medium text-[#111827]">Audit log could not be loaded</p>
+                      <button
+                        onClick={() => auditQ.refetch()}
+                        className="flex items-center gap-1.5 text-[11px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                      >
+                        <RefreshCw size={11} /> Retry
+                      </button>
+                    </div>
+                  )}
+                  {!auditQ.isError && auditResp && auditResp.data.length === 0 && (
                     <p className="text-[12px] text-[#9CA3AF] py-10 text-center">No audit events yet.</p>
                   )}
                 </div>
@@ -670,7 +750,24 @@ export default function Admin() {
                   </div>
                 </div>
 
-                {blueprints.length === 0 && (
+                {blueprintsQ.isLoading && (
+                  <div className="flex items-center justify-center py-12 text-[#9CA3AF] gap-2">
+                    <Loader2 size={16} className="animate-spin" /> Loading blueprints…
+                  </div>
+                )}
+                {blueprintsQ.isError && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-12 flex flex-col items-center gap-3">
+                    <AlertTriangle size={26} className="text-[#EF4444]" />
+                    <p className="text-[13px] font-medium text-[#111827]">Blueprints could not be loaded</p>
+                    <button
+                      onClick={() => blueprintsQ.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <RefreshCw size={12} /> Retry
+                    </button>
+                  </div>
+                )}
+                {!blueprintsQ.isLoading && !blueprintsQ.isError && blueprints.length === 0 && (
                   <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-12 flex flex-col items-center gap-3">
                     <Archive size={26} className="text-[#D1D5DB]" />
                     <p className="text-[13px] text-[#9CA3AF]">No blueprints saved yet</p>

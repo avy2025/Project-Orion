@@ -105,6 +105,7 @@ export default function Trust() {
   const h = health.data?.data as Health | undefined;
   const u = usage.data?.data as Usage | undefined;
   const loading = health.isLoading || usage.isLoading;
+  const failed = health.isError || usage.isError;
 
   return (
     <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
@@ -137,7 +138,11 @@ export default function Trust() {
                   <Activity size={14} className="text-[#16A34A]" /> Live posture
                 </p>
                 <div className="flex items-center gap-2">
-                  {h?.needsAttention ? (
+                  {failed ? (
+                    <span className="flex items-center gap-1 text-[11px] font-medium text-[#DC2626] bg-[#FEF2F2] rounded-full px-3 py-1">
+                      <AlertTriangle size={11} /> Status unavailable
+                    </span>
+                  ) : h?.needsAttention ? (
                     <span className="flex items-center gap-1 text-[11px] font-medium text-[#DC2626] bg-[#FEF2F2] rounded-full px-3 py-1">
                       <AlertTriangle size={11} /> Needs attention
                     </span>
@@ -152,6 +157,24 @@ export default function Trust() {
               {loading ? (
                 <div className="flex items-center justify-center py-10 text-[#9CA3AF] gap-2">
                   <Loader2 size={16} className="animate-spin" /> Computing live posture…
+                </div>
+              ) : failed ? (
+                <div className="flex flex-col items-center justify-center py-10 text-center">
+                  <AlertTriangle size={20} className="text-[#DC2626] mb-2" />
+                  <p className="text-[13px] font-medium text-[#111827]">Live status could not be loaded</p>
+                  <p className="text-[12px] text-[#9CA3AF] mt-1 max-w-[420px]">
+                    Orion couldn't reach the API. No posture data is available right now —
+                    this page is never showing nominal status on incomplete data.
+                  </p>
+                  <button
+                    onClick={() => {
+                      health.refetch();
+                      usage.refetch();
+                    }}
+                    className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors mt-4"
+                  >
+                    <RefreshCw size={12} /> Retry
+                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -27,13 +27,23 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const unreadOnly = req.query.unreadOnly === "true";
-      const limit = Number.parseInt(String(req.query.limit ?? "50"), 10);
+      const limit = Math.min(Number(req.query.limit) || 50, 100);
+      const offset = Number(req.query.offset) || 0;
       const feed = await listNotifications(
         req.user!.orgId,
         req.user!.id,
-        { unreadOnly, limit: Number.isFinite(limit) ? limit : 50 },
+        { unreadOnly, limit, offset },
       );
-      res.json({ data: feed.data, unread: feed.unread });
+      res.json({
+        data: feed.data,
+        unread: feed.unread,
+        pagination: {
+          total: feed.total,
+          limit,
+          offset,
+          hasMore: offset + limit < feed.total,
+        },
+      });
     } catch (err) {
       next(err);
     }

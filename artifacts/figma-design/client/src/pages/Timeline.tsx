@@ -355,18 +355,54 @@ export default function Timeline() {
                   </div>
                 )}
 
+                {eventsQuery.isError && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
+                    <AlertTriangle size={32} className="text-[#EF4444]" />
+                    <p className="text-[14px] font-medium text-[#111827]">Timeline could not be loaded</p>
+                    <p className="text-[12px] text-[#9CA3AF]">Orion couldn't reach the API.</p>
+                    <button
+                      onClick={() => eventsQuery.refetch()}
+                      className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                    >
+                      <RefreshCw size={12} /> Retry
+                    </button>
+                  </div>
+                )}
+
+                {!eventsQuery.isLoading && !eventsQuery.isError && items.length === 0 && (
+                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
+                    <Clock size={32} className="text-[#D1D5DB]" />
+                    <p className="text-[14px] text-[#9CA3AF]">No timeline events yet.</p>
+                    <p className="text-[12px] text-[#D1D5DB]">Run a research session to start collecting signals across your accounts.</p>
+                  </div>
+                )}
+
+                {!eventsQuery.isLoading && !eventsQuery.isError && items.length > 0 && (
+                  (() => {
+                    const shown = groups.some(({ events }) => applyFilters(events, activeFilter).length > 0);
+                    if (activeFilter !== "all" && !shown) {
+                      return (
+                        <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
+                          <Filter size={32} className="text-[#D1D5DB]" />
+                          <p className="text-[14px] text-[#9CA3AF]">No events match this filter.</p>
+                          <button
+                            onClick={() => setActiveFilter("all")}
+                            className="flex items-center gap-1.5 text-[12px] font-medium text-[#111827] border border-[#E5E7EB] rounded-lg px-3 py-1.5 bg-white hover:bg-[#F9FAFB] transition-colors"
+                          >
+                            Show all events
+                          </button>
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()
+                )}
+
                 {groups.map(({ label, events }) => {
                   const filtered = applyFilters(events, activeFilter);
                   if (filtered.length === 0) return null;
                   return <DateGroup key={label} label={label} count={filtered.length} events={filtered} />;
                 })}
-
-                {!eventsQuery.isLoading && items.length === 0 && (
-                  <div className="bg-white border border-[#E5E7EB] rounded-[12px] py-16 flex flex-col items-center gap-3">
-                    <Clock size={32} className="text-[#D1D5DB]" />
-                    <p className="text-[14px] text-[#9CA3AF]">No timeline events yet.</p>
-                  </div>
-                )}
               </div>
 
               {/* ── Right: activity summary ── */}
@@ -391,6 +427,9 @@ export default function Timeline() {
                         <span className="text-[10px] text-[#9CA3AF] w-12 text-right">{risk}</span>
                       </div>
                     ))}
+                    {!eventsQuery.isLoading && !eventsQuery.isError && topAccounts.length === 0 && (
+                      <p className="px-4 py-3 text-[12px] text-[#9CA3AF]">No activity to rank yet.</p>
+                    )}
                   </div>
                 </div>
 

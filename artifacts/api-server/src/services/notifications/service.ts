@@ -108,8 +108,8 @@ export async function createNotification(
 export async function listNotifications(
   orgId: string,
   userId?: string | null,
-  opts: { unreadOnly?: boolean; limit?: number } = {},
-): Promise<{ data: NotificationView[]; unread: number }> {
+  opts: { unreadOnly?: boolean; limit?: number; offset?: number } = {},
+): Promise<{ data: NotificationView[]; unread: number; total: number }> {
   const conditions = [
     eq(notifications.orgId, orgId),
     // FR-NOT-01: a user sees their own notifications AND org-wide ones.
@@ -120,6 +120,7 @@ export async function listNotifications(
   if (opts.unreadOnly) conditions.push(isNull(notifications.readAt));
 
   const limit = Math.min(opts.limit ?? 50, 100);
+  const offset = Math.max(opts.offset ?? 0, 0);
   const rows = await db
     .select()
     .from(notifications)
@@ -130,7 +131,13 @@ export async function listNotifications(
       ),
       desc(notifications.createdAt),
     )
-    .limit(limit);
+    .limit(limit)
+    .offset(offset);
+
+  const [totalRow] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(notifications)
+    .where(and(...conditions));
 
   const [unreadRow] = await db
     .select({ n: sql<number>`count(*)` })
@@ -140,6 +147,7 @@ export async function listNotifications(
   return {
     data: rows.map(toView),
     unread: Number(unreadRow?.n ?? 0),
+    total: Number(totalRow?.n ?? 0),
   };
 }
 
