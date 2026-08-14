@@ -101,6 +101,57 @@ pnpm --filter @workspace/figma-design run dev
 
 Open **http://localhost:5173/intelligence** — the vite dev proxy forwards `/api` to `http://localhost:5000` and injects `x-dev-user-id: admin-user-id`, `x-dev-org-id: acme-org-id`, `x-dev-role: admin` headers in development (see `artifacts/figma-design/vite.config.ts`).
 
+### 5. One-command local dev (optional, Windows)
+
+Run the API server and the frontend together from a single command. A launcher builds the API server and opens **two terminal windows** — one for the API (port 5000) and one for Vite (port 5173) — and prints the URLs.
+
+```powershell
+.\dev.ps1            # or double-click dev.cmd
+.\dev.ps1 -KillExisting   # auto-kill stale processes already on ports 5000/5173
+```
+
+Implementation:
+
+| File | Purpose |
+|---|---|
+| `dev.ps1` | Launcher: port guard, API build, spawns the two terminals |
+| `dev.cmd` | Double-clickable wrapper around `dev.ps1` |
+| `scripts/dev/api-server.development.ps1` | Builds & starts the API server (`PORT=5000`, `NODE_ENV=development`) |
+| `scripts/dev/frontend.development.ps1` | Starts the Vite dev server (port 5173) |
+
+The scripts reuse an existing `DATABASE_URL` from the environment and otherwise default to `postgres://postgres@127.0.0.1:5432/orion`. Runtime server logs are written to `artifacts/*/*.{out,err}.log` and ignored by git.
+
+## Local Request Flow
+
+The diagram below shows how a frontend request to the **Digital Twin profile** flows through the dev proxy (which injects dev-bypass auth headers) to the API server and database.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User (Browser)
+    participant FE as Frontend (Vite :5173)
+    participant V as Vite Dev Proxy
+    participant API as API Server (Express :5000)
+    participant M as authenticate Middleware
+    participant DB as PostgreSQL
+
+    U->>FE: GET /intelligence
+    FE-->>U: Render app shell
+
+    U->>FE: Open company Digital Twin
+    FE->>V: GET /api/companies/:id/profile
+    V->>V: Inject X-Dev-* headers (NODE_ENV=development)
+    V->>API: Forward GET /api/companies/:id/profile
+    API->>M: authenticate (Bearer JWT or X-Dev-*)
+    M-->>API: req.user { id, orgId, role }
+    API->>M: authorize("companies:read")
+    API->>DB: Query company, health score, decision makers, facts, timeline
+    DB-->>API: Aggregated profile data
+    API-->>V: 200 { data: profile }
+    V-->>FE: 200 { data: profile }
+    FE-->>U: Render Digital Twin dashboard
+```
+
 ## API Overview
 
 All routes under `/api` except `/healthz` require authentication (`authenticate` middleware — Bearer JWT, or `X-Dev-*` headers in dev).
