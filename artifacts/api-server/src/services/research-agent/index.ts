@@ -51,7 +51,7 @@ export async function createAndRun(
     .values({
       orgId: input.orgId,
       userId: input.userId,
-      companyId: input.companyId ?? null,
+      companyId: input.companyId && input.companyId.trim() ? input.companyId : null,
       companyName: input.companyName ?? null,
       planType: input.planType,
       title: input.title,
