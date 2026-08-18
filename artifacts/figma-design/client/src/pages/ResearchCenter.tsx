@@ -871,26 +871,27 @@ function NewSessionForm({
         ];
 
   const [planType, setPlanType] = useState("custom");
-  const [companyId, setCompanyId] = useState("acme-snowflake");
+  const [companyId, setCompanyId] = useState("");
+  const [companyName, setCompanyName] = useState("");
   const [objective, setObjective] = useState("");
   const [query, setQuery] = useState("");
 
   const selectedCompany = SEEDED_COMPANIES.find((c) => c.id === companyId);
   const selectedPlan = effectivePlans.find((p) => p.type === planType);
+  const resolvedCompanyName = selectedCompany?.name ?? companyName.trim();
 
   const handleSubmit = () => {
     const plan = selectedPlan;
-    const company = selectedCompany;
-    const title = `${plan?.label ?? "Custom Research"} — ${company?.name ?? "topic"}`;
+    const title = `${plan?.label ?? "Custom Research"} — ${resolvedCompanyName || "topic"}`;
     const finalObjective = planType === "custom" && objective.trim()
       ? objective.trim()
-      : plan?.objective || objective.trim() || "Investigate the selected company.";
+      : plan?.objective || objective.trim() || `Research the company: ${resolvedCompanyName || "topic"}`;
     onSubmit({
       planType,
       title,
       objective: finalObjective,
-      companyId: company?.id ?? companyId,
-      companyName: company?.name ?? "",
+      companyId: selectedCompany?.id ?? "",
+      companyName: resolvedCompanyName,
       query: query.trim() || finalObjective,
     });
   };
@@ -907,11 +908,22 @@ function NewSessionForm({
       </div>
       <div className="col-span-3">
         <label className="text-[10px] font-semibold text-[#596374] uppercase tracking-wide mb-1 block">Target Company</label>
-        <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="w-full h-9 border border-[#E5E7EB] rounded-lg text-[12px] px-2 bg-white outline-none focus:border-indigo-300">
+        <input
+          list="seeded-companies"
+          value={resolvedCompanyName}
+          onChange={(e) => {
+            setCompanyName(e.target.value);
+            const match = SEEDED_COMPANIES.find((c) => c.name.toLowerCase() === e.target.value.toLowerCase());
+            setCompanyId(match?.id ?? "");
+          }}
+          placeholder="Type any company (e.g. NVIDIA, Palantir…)"
+          className="w-full h-9 border border-[#E5E7EB] rounded-lg text-[12px] px-2 bg-white outline-none focus:border-indigo-300"
+        />
+        <datalist id="seeded-companies">
           {SEEDED_COMPANIES.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
+            <option key={c.id} value={c.name} />
           ))}
-        </select>
+        </datalist>
       </div>
       <div className="col-span-6">
         <label className="text-[10px] font-semibold text-[#596374] uppercase tracking-wide mb-1 block">Objective</label>
