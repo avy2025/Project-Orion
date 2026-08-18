@@ -27,6 +27,7 @@ import {
 import type { ResearchPlan } from "./plans";
 import { getResearchPlan } from "./plans";
 import { callLlmResearch } from "./llm";
+import { gatherWebEvidence } from "./web";
 import { createNotification } from "../notifications/service";
 import type {
   ResearchPlanType,
@@ -236,6 +237,7 @@ export async function runEngine(input: {
   orgId: string;
   userId: string | null;
   companyId: string | null;
+  companyName?: string | null;
   planType: ResearchPlanType;
   title: string;
   objective: string;
@@ -243,7 +245,7 @@ export async function runEngine(input: {
   investigationId: string;
   onStatus?: (agents: AgentActivity[], events: SessionEvent[], progress: number) => Promise<void> | void;
 }): Promise<EngineResult> {
-  const { orgId, userId, companyId, planType, title, objective, investigationId } = input;
+  const { orgId, userId, companyId, companyName, planType, title, objective, investigationId } = input;
   const plan: ResearchPlan = getResearchPlan(planType);
 
   const events: SessionEvent[] = [];
@@ -295,6 +297,47 @@ export async function runEngine(input: {
   } else {
     ({ pool, context, contacts: contactsRows } = await collectEvidence(orgId, companyId));
     timeline = await collectTimeline(orgId, companyId);
+  }
+
+  // Live web evidence (free Wikipedia API) — enables researching ANY company,
+  // even ones absent from the Knowledge Repository (PRD §10.3 web intelligence).
+  const queryFallback = input.query && input.query.trim().length <= 80 ? input.query : null;
+  const targetName = context?.name ?? companyName ?? queryFallback;
+  if (targetName) {
+    const webItems = await gatherWebEvidence(targetName);
+    if (webItems.length > 0) {
+      const webSeeds: EvidenceSeed[] = webItems.map((w, i) => ({
+        id: `web-${investigationId.slice(0, 8)}-${i}`,
+        factId: "",
+        category: w.category,
+        factLabel: w.factLabel,
+        factValue: w.factValue,
+        sourceName: w.sourceName,
+        sourceUrl: w.sourceUrl,
+        sourceType: "web_scrape",
+        snippet: w.snippet,
+        sourceDate: new Date().toISOString(),
+        reliability: w.reliability * 100,
+        factConfidence: w.reliability * 100,
+      }));
+      pool = [...webSeeds, ...pool];
+      if (!context) {
+        context = {
+          name: targetName,
+          industry: null,
+          employeeCount: null,
+          annualRevenue: null,
+          techStack: [],
+          description: webItems.find((w) => w.factLabel === "Overview")?.factValue ?? null,
+          healthScore: null,
+        };
+      }
+      pushEvent(
+        "Web Intelligence Agent",
+        `Gathered ${webItems.length} live evidence record(s) from Wikipedia for "${targetName}"`,
+        "data",
+      );
+    }
   }
 
   for (const ev of timeline.slice(0, 12)) {
