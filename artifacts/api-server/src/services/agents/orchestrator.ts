@@ -34,6 +34,7 @@ export interface OrchestrateResearchInput {
   orgId: string;
   userId: string | null;
   companyId: string | null;
+  companyName?: string | null;
   planType: ResearchPlanType;
   title: string;
   objective: string;
@@ -92,6 +93,7 @@ export async function orchestrateResearch(
       orgId,
       userId: input.userId,
       companyId: input.companyId,
+      companyName: input.companyName ?? null,
       planType: input.planType,
       title: input.title,
       objective: input.objective,

@@ -418,6 +418,7 @@ async function runOrchestrated(
     orgId,
     userId,
     companyId: session.companyId,
+    companyName: session.companyName,
     planType: (session.planType as ResearchPlanType) ?? "custom",
     title: session.title,
     objective: session.objective,
