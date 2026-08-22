@@ -27,7 +27,7 @@ import {
 import type { ResearchPlan } from "./plans";
 import { getResearchPlan } from "./plans";
 import { callLlmResearch } from "./llm";
-import { gatherWebEvidence } from "./web";
+import { routeProviderRequest } from "./providers/provider-registry";
 import { createNotification } from "../notifications/service";
 import type {
   ResearchPlanType,
@@ -304,7 +304,7 @@ export async function runEngine(input: {
   const queryFallback = input.query && input.query.trim().length <= 80 ? input.query : null;
   const targetName = context?.name ?? companyName ?? queryFallback;
   if (targetName) {
-    const webItems = await gatherWebEvidence(targetName);
+    const { data: webItems } = await routeProviderRequest({ type: "company", query: targetName });
     if (webItems.length > 0) {
       const webSeeds: EvidenceSeed[] = webItems.map((w, i) => ({
         id: `web-${investigationId.slice(0, 8)}-${i}`,
