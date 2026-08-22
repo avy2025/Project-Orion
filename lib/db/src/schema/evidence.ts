@@ -10,6 +10,7 @@ import {
   text,
   varchar,
   real,
+  jsonb,
   timestamp as tsCol,
   index,
 } from "drizzle-orm/pg-core";
@@ -34,13 +35,19 @@ export const evidence = pgTable(
 
     // ─── Source Attribution (FR-RC-02) ─────────────────────────────────────
     sourceType: evidenceSourceTypeEnum("source_type").notNull(),
+    /** Registry key of the data provider that produced this evidence (e.g. "wikipedia"). */
+    providerName: varchar("provider_name", { length: 64 }),
     sourceUrl: text("source_url"),
     sourceName: text("source_name"),
     sourceDate: tsCol("source_date", { withTimezone: true }),
+    /** When the provider was actually fetched — distinct from the source's own date. */
+    fetchedAt: tsCol("fetched_at", { withTimezone: true }),
 
     /** Raw content or excerpt from the source */
     content: text("content"),
     contentHash: varchar("content_hash", { length: 128 }),
+    /** Verbatim provider payload (ProviderEnvelope.rawResponse), preserved untouched. */
+    rawResponse: jsonb("raw_response"),
 
     // ─── Quality Metadata ─────────────────────────────────────────────────
     reliabilityScore: real("reliability_score"),
