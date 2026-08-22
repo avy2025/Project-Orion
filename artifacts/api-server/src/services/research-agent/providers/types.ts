@@ -1,0 +1,34 @@
+/**
+ * Provider Layer — common contracts for external data sources.
+ *
+ * Every data source (Wikipedia today; Apollo, web search, … later) implements
+ * `Provider`: it accepts a normalized request and returns a normalized
+ * envelope. `rawResponse` preserves the provider's original payload untouched
+ * so the Evidence layer can attach "original evidence" in a later phase —
+ * do not discard or reshape it during normalization.
+ */
+
+export type ProviderRequestType = "company" | "person" | "news";
+
+export interface ProviderRequest {
+  type: ProviderRequestType;
+  query: string;
+}
+
+export interface ProviderEnvelope<T = unknown> {
+  /** Registry key of the provider that produced this envelope. */
+  providerName: string;
+  /** Original provider payload, preserved verbatim. */
+  rawResponse: unknown;
+  /** ISO-8601 timestamp of when the data was fetched. */
+  fetchedAt: string;
+  /** Normalized data extracted from the raw response. */
+  data: T;
+  /** Optional quality signal in [0,1]; consumers may ignore it. */
+  confidenceHint: number;
+}
+
+export interface Provider<T = unknown> {
+  readonly name: string;
+  fetch(request: ProviderRequest): Promise<ProviderEnvelope<T>>;
+}
