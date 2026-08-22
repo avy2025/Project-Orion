@@ -55,6 +55,12 @@ interface EvidenceSeed {
   sourceDate: string | null;
   reliability: number;
   factConfidence: number | null;
+  /** Registry key of the provider that produced this seed, if externally fetched. */
+  providerName?: string | null;
+  /** Verbatim provider payload (ProviderEnvelope.rawResponse) — preserved untouched into storage. */
+  rawResponse?: unknown;
+  /** ISO timestamp of when the provider was fetched. */
+  fetchedAt?: string | null;
 }
 
 interface CompanyContext {
@@ -304,7 +310,13 @@ export async function runEngine(input: {
   const queryFallback = input.query && input.query.trim().length <= 80 ? input.query : null;
   const targetName = context?.name ?? companyName ?? queryFallback;
   if (targetName) {
-    const { data: webItems } = await routeProviderRequest({ type: "company", query: targetName });
+    const {
+      data: webItems,
+      providerName,
+      rawResponse,
+      fetchedAt,
+      confidenceHint,
+    } = await routeProviderRequest({ type: "company", query: targetName });
     if (webItems.length > 0) {
       const webSeeds: EvidenceSeed[] = webItems.map((w, i) => ({
         id: `web-${investigationId.slice(0, 8)}-${i}`,
@@ -319,6 +331,9 @@ export async function runEngine(input: {
         sourceDate: new Date().toISOString(),
         reliability: w.reliability * 100,
         factConfidence: w.reliability * 100,
+        providerName,
+        rawResponse,
+        fetchedAt,
       }));
       pool = [...webSeeds, ...pool];
       if (!context) {
