@@ -642,10 +642,13 @@ async function persistFinding(
     .values({
       orgId,
       sourceType: seed.sourceType as never,
+      providerName: seed.providerName ?? null,
       sourceUrl: seed.sourceUrl,
       sourceName: seed.sourceName,
       sourceDate: seed.sourceDate ? new Date(seed.sourceDate) : null,
+      fetchedAt: seed.fetchedAt ? new Date(seed.fetchedAt) : null,
       content: seed.snippet,
+      rawResponse: seed.rawResponse ?? null,
       reliabilityScore: seed.reliability / 100,
       verificationStatus: "pending",
       collectedBy: "research_agent",
