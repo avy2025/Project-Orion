@@ -305,51 +305,59 @@ export async function runEngine(input: {
     timeline = await collectTimeline(orgId, companyId);
   }
 
-  // Live web evidence (free Wikipedia API) — enables researching ANY company,
-  // even ones absent from the Knowledge Repository (PRD §10.3 web intelligence).
+  // Live web evidence (free Wikipedia API + Apollo Organization Enrichment) —
+  // enables researching ANY company, even ones absent from the Knowledge
+  // Repository (PRD §10.3 web intelligence). Every registered "company"
+  // provider runs alongside the others; each envelope's seeds are tagged with
+  // their own providerName so both sources land in the same pool and the
+  // contradiction detector sees them together.
   const queryFallback = input.query && input.query.trim().length <= 80 ? input.query : null;
   const targetName = context?.name ?? companyName ?? queryFallback;
   if (targetName) {
-    const {
-      data: webItems,
-      providerName,
-      rawResponse,
-      fetchedAt,
-      confidenceHint,
-    } = await routeProviderRequest({ type: "company", query: targetName });
-    if (webItems.length > 0) {
-      const webSeeds: EvidenceSeed[] = webItems.map((w, i) => ({
-        id: `web-${investigationId.slice(0, 8)}-${i}`,
-        factId: "",
-        category: w.category,
-        factLabel: w.factLabel,
-        factValue: w.factValue,
-        sourceName: w.sourceName,
-        sourceUrl: w.sourceUrl,
-        sourceType: "web_scrape",
-        snippet: w.snippet,
-        sourceDate: new Date().toISOString(),
-        reliability: w.reliability * 100,
-        factConfidence: w.reliability * 100,
-        providerName,
-        rawResponse,
-        fetchedAt,
-      }));
-      pool = [...webSeeds, ...pool];
+    const envelopes = await routeProviderRequest({ type: "company", query: targetName });
+    const gatheredSeeds: EvidenceSeed[] = [];
+    const contributingProviders: string[] = [];
+    for (const envelope of envelopes) {
+      const items = envelope.data;
+      if (!items || items.length === 0) continue;
+      contributingProviders.push(envelope.providerName);
+      for (const [i, w] of items.entries()) {
+        gatheredSeeds.push({
+          id: `web-${envelope.providerName}-${investigationId.slice(0, 8)}-${i}`,
+          factId: "",
+          category: w.category,
+          factLabel: w.factLabel,
+          factValue: w.factValue,
+          sourceName: w.sourceName,
+          sourceUrl: w.sourceUrl,
+          sourceType: "web_scrape",
+          snippet: w.snippet,
+          sourceDate: new Date().toISOString(),
+          reliability: w.reliability * 100,
+          factConfidence: w.reliability * 100,
+          providerName: envelope.providerName,
+          rawResponse: envelope.rawResponse,
+          fetchedAt: envelope.fetchedAt,
+        });
+      }
+    }
+    if (gatheredSeeds.length > 0) {
+      pool = [...gatheredSeeds, ...pool];
       if (!context) {
+        const overviewItem = gatheredSeeds.find((s) => s.factLabel === "Overview");
         context = {
           name: targetName,
           industry: null,
           employeeCount: null,
           annualRevenue: null,
           techStack: [],
-          description: webItems.find((w) => w.factLabel === "Overview")?.factValue ?? null,
+          description: overviewItem?.snippet.slice(0, 240) ?? null,
           healthScore: null,
         };
       }
       pushEvent(
         "Web Intelligence Agent",
-        `Gathered ${webItems.length} live evidence record(s) from Wikipedia for "${targetName}"`,
+        `Gathered ${gatheredSeeds.length} live evidence record(s) from ${contributingProviders.join(" + ")} for "${targetName}"`,
         "data",
       );
     }
