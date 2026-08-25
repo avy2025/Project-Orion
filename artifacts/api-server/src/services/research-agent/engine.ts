@@ -28,6 +28,8 @@ import type { ResearchPlan } from "./plans";
 import { getResearchPlan } from "./plans";
 import { callLlmResearch } from "./llm";
 import { routeProviderRequest } from "./providers/provider-registry";
+import type { TavilySearchItem } from "./providers/tavily-search-provider";
+import type { WebEvidenceItem } from "./web";
 import { createNotification } from "../notifications/service";
 import type {
   ResearchPlanType,
@@ -318,7 +320,7 @@ export async function runEngine(input: {
     const gatheredSeeds: EvidenceSeed[] = [];
     const contributingProviders: string[] = [];
     for (const envelope of envelopes) {
-      const items = envelope.data;
+      const items = envelope.data as WebEvidenceItem[];
       if (!items || items.length === 0) continue;
       contributingProviders.push(envelope.providerName);
       for (const [i, w] of items.entries()) {
@@ -358,6 +360,61 @@ export async function runEngine(input: {
       pushEvent(
         "Web Intelligence Agent",
         `Gathered ${gatheredSeeds.length} live evidence record(s) from ${contributingProviders.join(" + ")} for "${targetName}"`,
+        "data",
+      );
+    }
+  }
+
+  // Recent-news layer: Tavily Search (topic:"news") runs alongside the company
+  // fan-out above in the same Phase-1 pass, so a session gathers background +
+  // structured firmographics + recency together (PRD §10.3 web intelligence).
+  // Fail-silent by contract: with TAVILY_API_KEY unset or the monthly credit
+  // pool exhausted this returns an empty envelope and the session proceeds on
+  // Wikipedia/Apollo alone.
+  if (targetName) {
+    const newsEnvelopes = await routeProviderRequest({ type: "news", query: targetName });
+    const newsSeeds: EvidenceSeed[] = [];
+    const contributingNewsProviders: string[] = [];
+    for (const envelope of newsEnvelopes) {
+      const items = envelope.data as TavilySearchItem[];
+      if (!items || items.length === 0) continue;
+      contributingNewsProviders.push(envelope.providerName);
+      items.forEach((item, i) => {
+        let sourceHost = "Web";
+        try {
+          sourceHost = new URL(item.url).hostname.replace(/^www\./, "") || "Web";
+        } catch {
+          /* keep fallback label */
+        }
+        newsSeeds.push({
+          id: `web-${envelope.providerName}-${investigationId.slice(0, 8)}-${i}`,
+          factId: "",
+          // News articles don't map cleanly to one plan category; "expansion"
+          // is present in every predefined plan's threads so these seeds are
+          // guaranteed to persist without inventing new categories here.
+          category: "expansion",
+          factLabel: "Recent News",
+          factValue: item.title,
+          sourceName: sourceHost,
+          sourceUrl: item.url,
+          sourceType: "web_scrape",
+          snippet: item.snippet.slice(0, 400),
+          // Real publish date when Tavily supplied one — never defaulted to
+          // fetch time; missing dates stay null downstream.
+          sourceDate: item.publishedAt,
+          reliability: 60,
+          factConfidence: 60,
+          providerName: envelope.providerName,
+          rawResponse: envelope.rawResponse,
+          fetchedAt: envelope.fetchedAt,
+        });
+      });
+    }
+    if (newsSeeds.length > 0) {
+      pool = [...newsSeeds, ...pool];
+      pushEvent(
+        "Web Intelligence Agent",
+        `Gathered ${newsSeeds.length} recent news article(s) from ${contributingNewsProviders.join(" + ")} for "${targetName}"`,
         "data",
       );
     }
