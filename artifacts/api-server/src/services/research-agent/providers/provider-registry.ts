@@ -8,8 +8,9 @@
  * downstream consumers see every source's take in one result set.
  *
  * Current registrations:
- *   company → [wikipedia, apollo]  (Apollo Organization Enrichment, added
- *   alongside Wikipedia — NOT replacing it; no fallback/priority semantics)
+ *   company → [wikipedia, apollo]        (background + structured firmographic)
+ *   news    → [tavily-search]            (recent-news recency layer; Tavily
+ *   free tier is 1,000 credits/month — see tavily-search-provider.ts)
  *
  * Legacy fallback: an unregistered `type: "company"` request still goes to
  * WikipediaProvider alone (the original and default source). Anything else
@@ -18,13 +19,17 @@
 
 import { wikipediaProvider } from "./wikipedia-provider";
 import { apolloOrganizationProvider } from "./apollo-provider";
-import type { WebEvidenceItem } from "../web";
+import { tavilySearchProvider } from "./tavily-search-provider";
 import type { Provider, ProviderEnvelope, ProviderRequest, ProviderRequestType } from "./types";
 
-type Envelope = ProviderEnvelope<WebEvidenceItem[]>;
+// Envelope payloads differ per provider (Wikipedia/Apollo emit WebEvidenceItem[],
+// Tavily emits TavilySearchItem[]) so the registry stays payload-agnostic;
+// consumers narrow `envelope.data` per capability.
+type Envelope = ProviderEnvelope<unknown>;
 
-const providersByType: Partial<Record<ProviderRequestType, Provider<WebEvidenceItem[]>[]>> = {
+const providersByType: Partial<Record<ProviderRequestType, Provider<unknown>[]>> = {
   company: [wikipediaProvider, apolloOrganizationProvider],
+  news: [tavilySearchProvider],
 };
 
 /**
