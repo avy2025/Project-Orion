@@ -168,6 +168,7 @@ async function collectEvidence(
         sourceDate: ev.sourceDate?.toISOString() ?? null,
         reliability: (ev.reliabilityScore ?? f.confidenceScore ?? 0.5) * 100,
         factConfidence: f.confidenceScore != null ? f.confidenceScore * 100 : 70,
+        providerName: ev.providerName,
       });
     }
   }
@@ -733,50 +734,16 @@ async function findConflictingFact(
  * @param seed The new seed about to be persisted.
  * @returns The earlier seed it conflicts with, or null.
  */
-function findCrossProviderConflict(
-  persistedFindings: ResearchFinding[],
-  pool: EvidenceSeed[],
-  seed: EvidenceSeed,
-): EvidenceSeed | null {
-  if (!seed.providerName) return null;
-  for (const f of persistedFindings) {
-    if (!f.evidenceIds || f.evidenceIds.length === 0) continue;
-    const earlierSeed = pool.find((p) => p.id === f.evidenceIds![0]);
-    if (!earlierSeed) continue;
-    if (
-      earlierSeed.providerName &&
-      earlierSeed.providerName !== seed.providerName &&
-      earlierSeed.factLabel === seed.factLabel &&
-      earlierSeed.category === seed.category &&
-      valuesConflict(seed.factValue, earlierSeed.factValue)
-    ) {
-      return earlierSeed;
-    }
-  }
-  return null;
-}
 
-/** Heuristic conflict test: numeric disagreement or non-trivial text difference. */
-function valuesConflict(a: string, b: string): boolean {
-  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
-  const A = norm(a);
-  const B = norm(b);
-  if (A.toLowerCase() === B.toLowerCase()) return false;
-
-  const numA = extractNumber(A);
-  const numB = extractNumber(B);
-  if (numA != null && numB != null && numB !== 0) {
-    const ratio = Math.abs(numA - numB) / Math.max(Math.abs(numB), 1);
-    if (ratio > 0.1) return true; // >10% disagreement
-  }
-  return false;
-}
-
-function extractNumber(s: string): number | null {
-  const m = s.match(/[\d,]+(?:\.\d+)?/);
-  if (!m) return null;
-  return parseFloat(m[0].replace(/,/g, ""));
-}
+export {
+  valuesConflict,
+  extractNumber,
+  findCrossProviderConflict as _findCrossProviderConflict,
+} from "./conflict-detector";
+import {
+  valuesConflict,
+  findCrossProviderConflict,
+} from "./conflict-detector";
 
 /**
  * Persist a finding as an Evidence + KnowledgeFact pair (BR-SW-03).
