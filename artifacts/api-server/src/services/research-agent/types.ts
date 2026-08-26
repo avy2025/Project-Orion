@@ -92,7 +92,8 @@ export interface ContradictionView {
   label: string;
   candidateValue: string;
   existingValue: string;
-  existingFactId: string;
+  /** FK to the conflicting approved fact — null for cross-provider disagreements. */
+  existingFactId: string | null;
 }
 
 /** Full session-state projection persisted on research_sessions. */

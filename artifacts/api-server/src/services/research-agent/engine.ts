@@ -28,6 +28,7 @@ import type { ResearchPlan } from "./plans";
 import { getResearchPlan } from "./plans";
 import { callLlmResearch } from "./llm";
 import { routeProviderRequest } from "./providers/provider-registry";
+import { logProviderCall } from "./providers/call-log";
 import type { TavilySearchItem } from "./providers/tavily-search-provider";
 import type { WebEvidenceItem } from "./web";
 import { createNotification } from "../notifications/service";
@@ -320,6 +321,14 @@ export async function runEngine(input: {
     const gatheredSeeds: EvidenceSeed[] = [];
     const contributingProviders: string[] = [];
     for (const envelope of envelopes) {
+      // Log provider call for cost tracking (Phase 6).
+      await logProviderCall({
+        orgId,
+        investigationId,
+        providerName: envelope.providerName,
+        callType: "lookup",
+        creditCost: envelope.creditCost ?? null,
+      });
       const items = envelope.data as WebEvidenceItem[];
       if (!items || items.length === 0) continue;
       contributingProviders.push(envelope.providerName);
@@ -376,6 +385,14 @@ export async function runEngine(input: {
     const newsSeeds: EvidenceSeed[] = [];
     const contributingNewsProviders: string[] = [];
     for (const envelope of newsEnvelopes) {
+      // Log provider call for cost tracking (Phase 6).
+      await logProviderCall({
+        orgId,
+        investigationId,
+        providerName: envelope.providerName,
+        callType: "basic",
+        creditCost: envelope.creditCost ?? null,
+      });
       const items = envelope.data as TavilySearchItem[];
       if (!items || items.length === 0) continue;
       contributingNewsProviders.push(envelope.providerName);
@@ -447,18 +464,23 @@ export async function runEngine(input: {
 
   const findings: ResearchFinding[] = [];
   let findingIndex = 0;
+  const processedSeedIds = new Set<string>();
 
   // Deterministic findings from the real evidence pool, grouped by plan thread.
+  // Each seed is persisted at most once: once a thread claims a seed (by
+  // category match or the empty-categories catch-all), subsequent threads skip it.
   for (let ti = 0; ti < plan.threads.length; ti++) {
     const thread = plan.threads[ti];
     const matched = pool.filter(
-      (s) => thread.categories.length === 0 || thread.categories.includes(s.category),
+      (s) =>
+        !processedSeedIds.has(s.id) &&
+        (thread.categories.length === 0 || thread.categories.includes(s.category)),
     );
 
     if (matched.length === 0) {
       // Try a non-pool fallback: infer a finding from the objective even with no category match.
       if (ti === plan.threads.length - 1 && pool.length > 0 && planType === "custom") {
-        const seed = pool[findingIndex % pool.length];
+        const seed = pool.find((s) => !processedSeedIds.has(s.id)) ?? pool[findingIndex % pool.length];
         findings.push(buildFinding(seed, thread, findingIndex++, investigationId, plan));
       }
       agents[ti].status = "complete";
@@ -467,10 +489,16 @@ export async function runEngine(input: {
     }
 
     for (const seed of matched) {
+      processedSeedIds.add(seed.id);
       const conflict = companyId
         ? await findConflictingFact(orgId, companyId, seed.category, seed.factValue)
         : null;
-      const finding = buildFinding(seed, thread, findingIndex++, investigationId, plan, Boolean(conflict));
+
+      // Cross-provider conflict: same factLabel/category, different provider, different value.
+      const crossConflict = findCrossProviderConflict(findings, pool, seed);
+
+      const hasConflict = Boolean(conflict) || Boolean(crossConflict);
+      const finding = buildFinding(seed, thread, findingIndex++, investigationId, plan, hasConflict);
       if (conflict) {
         finding.contradiction = {
           title: `Conflicting evidence for ${seed.category}`,
@@ -493,6 +521,32 @@ export async function runEngine(input: {
           title: `Conflicting evidence for ${seed.category}`,
           body: `New evidence (${seed.sourceName}) suggests "${seed.factValue}", conflicting with the approved fact "${conflict.value}".`,
           suggestedAction: "Review before committing the new finding.",
+          entityType: "research_session",
+          entityId: investigationId,
+          link: `/research/${investigationId}`,
+        });
+      }
+      if (crossConflict) {
+        finding.contradiction = {
+          title: `Cross-provider disagreement for ${seed.category}`,
+          detail: `"${seed.factValue}" from ${seed.providerName} disagrees with "${crossConflict.factValue}" from ${crossConflict.providerName}. Both sources are persisted for review.`,
+        };
+        contradictions.push({
+          title: `Cross-provider disagreement for ${seed.category}`,
+          detail: `${seed.providerName} suggests "${seed.factValue}", while ${crossConflict.providerName} reports "${crossConflict.factValue}". Both are retained for human review.`,
+          category: seed.category,
+          label: seed.factLabel,
+          candidateValue: seed.factValue,
+          existingValue: crossConflict.factValue,
+          existingFactId: null,
+        });
+        await createNotification({
+          orgId,
+          type: "contradiction",
+          priority: "high",
+          title: `Cross-provider disagreement: ${seed.factLabel}`,
+          body: `${seed.providerName} ("${seed.factValue}") disagrees with ${crossConflict.providerName} ("${crossConflict.factValue}"). Both retained for review.`,
+          suggestedAction: "Compare both sources and resolve the conflict.",
           entityType: "research_session",
           entityId: investigationId,
           link: `/research/${investigationId}`,
@@ -664,6 +718,40 @@ async function findConflictingFact(
 
   for (const existing of sameCategoryApproved) {
     if (valuesConflict(candidateValue, existing.value)) return existing;
+  }
+  return null;
+}
+
+/**
+ * Cross-provider conflict detector — when two seeds from different providers
+ * share the same factLabel + category but have materially different factValues,
+ * flag the second one as a conflict. This prevents one provider's data from
+ * silently overwriting the other; both are persisted but the conflict is
+ * surfaced for human review (FR-ORC-02).
+ *
+ * @param persistedFindings The findings already accumulated in this session.
+ * @param seed The new seed about to be persisted.
+ * @returns The earlier seed it conflicts with, or null.
+ */
+function findCrossProviderConflict(
+  persistedFindings: ResearchFinding[],
+  pool: EvidenceSeed[],
+  seed: EvidenceSeed,
+): EvidenceSeed | null {
+  if (!seed.providerName) return null;
+  for (const f of persistedFindings) {
+    if (!f.evidenceIds || f.evidenceIds.length === 0) continue;
+    const earlierSeed = pool.find((p) => p.id === f.evidenceIds![0]);
+    if (!earlierSeed) continue;
+    if (
+      earlierSeed.providerName &&
+      earlierSeed.providerName !== seed.providerName &&
+      earlierSeed.factLabel === seed.factLabel &&
+      earlierSeed.category === seed.category &&
+      valuesConflict(seed.factValue, earlierSeed.factValue)
+    ) {
+      return earlierSeed;
+    }
   }
   return null;
 }
