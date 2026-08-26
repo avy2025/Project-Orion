@@ -26,6 +26,8 @@ export interface ProviderEnvelope<T = unknown> {
   data: T;
   /** Optional quality signal in [0,1]; consumers may ignore it. */
   confidenceHint: number;
+  /** Credit cost for this call — null for always-free providers (Wikipedia). */
+  creditCost?: number | null;
 }
 
 export interface Provider<T = unknown> {

@@ -203,6 +203,17 @@ export type {
   IntegrationConfig,
 } from "./integrations";
 
+// ─── Provider Call Log (Phase 6 cost tracking) ──────────────────────────────
+export {
+  providerCallLog,
+  insertProviderCallLogSchema,
+  selectProviderCallLogSchema,
+} from "./provider-call-log";
+export type {
+  InsertProviderCallLog,
+  ProviderCallLog,
+} from "./provider-call-log";
+
 // ─── Content Library / Repository (PRD §10.9) ────────────────────────────────
 export {
   documentFolders,

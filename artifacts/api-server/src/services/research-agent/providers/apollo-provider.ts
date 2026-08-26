@@ -16,7 +16,8 @@
  * Field names below are taken from that observed payload — do not "fix" them.
  *
  * Cost: Organization Enrichment consumes 1 Apollo API credit per organization
- * lookup; every successful call is logged until real cost tracking lands.
+ * lookup. Credit cost is carried on ProviderEnvelope.creditCost and persisted
+ * to provider_call_log by the engine.
  *
  * Auth follows the llm.ts accessor convention (key read from env inside this
  * module, null when unset — callers degrade gracefully), NOT the OAuth
@@ -63,10 +64,6 @@ async function fetchOrganization(
 ): Promise<Record<string, unknown> | null> {
   const key = apolloApiKey();
   if (!key) return null;
-
-  console.log(
-    `[apollo] Organization Enrichment lookup for "${domain}" — 1 API credit consumed.`,
-  );
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -214,8 +211,8 @@ export const apolloOrganizationProvider: Provider<WebEvidenceItem[]> = {
     // Apollo matches by domain; free-text names that don't resolve to one are
     // skipped without spending credits rather than guessed at.
     const domain = domainFromQuery(request.query);
-    if (!domain) return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0 };
-    if (!apolloApiKey()) return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0 };
+    if (!domain) return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0, creditCost: null };
+    if (!apolloApiKey()) return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0, creditCost: null };
 
     // Full, untouched Apollo payload — persisted verbatim downstream.
     const rawResponse = await fetchOrganization(domain);
@@ -233,6 +230,7 @@ export const apolloOrganizationProvider: Provider<WebEvidenceItem[]> = {
       fetchedAt,
       data: items,
       confidenceHint: org ? confidenceFrom(org) : 0,
+      creditCost: 1,
     };
   },
 };

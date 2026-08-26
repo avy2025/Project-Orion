@@ -8,6 +8,9 @@
 
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
+import { eq, and, gte, lte, sql, inArray } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { providerCallLog } from "@workspace/db/schema";
 import { authorize } from "../middlewares/rbac";
 import { ValidationError, NotFoundError } from "../middlewares/error-handler";
 import { writeAudit, actorFromRequest } from "../services/audit/service";
@@ -155,6 +158,102 @@ router.post(
         throw new NotFoundError("ResearchFinding", findingId);
       }
       res.json({ data: finding });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ─── Cost tracking (Phase 6) ────────────────────────────────────────────────
+
+/** Sum rows from provider_call_log, grouped by provider. */
+async function sumCosts(
+  orgId: string,
+  whereClause: ReturnType<typeof and>,
+): Promise<Array<{ providerName: string; totalCalls: number; totalCredits: number | null }>> {
+  const rows = await db
+    .select({
+      providerName: providerCallLog.providerName,
+      totalCalls: sql<number>`count(*)::int`,
+      totalCredits: sql<number | null>`sum(${providerCallLog.creditCost})`,
+    })
+    .from(providerCallLog)
+    .where(and(eq(providerCallLog.orgId, orgId), whereClause))
+    .groupBy(providerCallLog.providerName);
+  return rows;
+}
+
+router.get(
+  "/research/sessions/:id/costs",
+  authorize("research:view"),
+  async (req: IdFindingRequest, res: Response, next: NextFunction) => {
+    try {
+      const orgId = req.user!.orgId;
+      const { id } = req.params;
+      const breakdown = await sumCosts(orgId, eq(providerCallLog.investigationId, id));
+      const totalCredits = breakdown.reduce((s, r) => s + (r.totalCredits ?? 0), 0);
+      const totalCalls = breakdown.reduce((s, r) => s + r.totalCalls, 0);
+      res.json({
+        data: {
+          investigationId: id,
+          totalCalls,
+          totalCredits,
+          breakdown,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.get(
+  "/research/costs",
+  authorize("research:view"),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const orgId = req.user!.orgId;
+      const { from, to, provider } = req.query as Record<string, string | undefined>;
+      const conditions: ReturnType<typeof and>[] = [];
+
+      if (from) {
+        const fromDate = new Date(from);
+        if (!Number.isNaN(fromDate.getTime())) {
+          conditions.push(gte(providerCallLog.createdAt, fromDate));
+        }
+      }
+      if (to) {
+        const toDate = new Date(to);
+        if (!Number.isNaN(toDate.getTime())) {
+          conditions.push(lte(providerCallLog.createdAt, toDate));
+        }
+      }
+      if (provider) {
+        conditions.push(eq(providerCallLog.providerName, provider));
+      }
+
+      const whereClause = conditions.length > 0 ? and(...conditions) : sql`true`;
+      const breakdown = await sumCosts(orgId, whereClause);
+      const totalCredits = breakdown.reduce((s, r) => s + (r.totalCredits ?? 0), 0);
+      const totalCalls = breakdown.reduce((s, r) => s + r.totalCalls, 0);
+
+      // Per-provider pool caps for context.
+      const poolCaps: Record<string, string> = {
+        "tavily-search": "1,000/month (free tier)",
+        apollo: "Monthly subscription credits",
+        wikipedia: "Always free (no cap)",
+      };
+
+      res.json({
+        data: {
+          totalCalls,
+          totalCredits,
+          breakdown: breakdown.map((r) => ({
+            ...r,
+            poolCap: poolCaps[r.providerName] ?? "Unknown",
+          })),
+        },
+      });
     } catch (err) {
       next(err);
     }

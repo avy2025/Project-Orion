@@ -3,9 +3,9 @@
  *
  * Calls Tavily's /search endpoint with topic:"news" and search_depth:"basic"
  * (1 credit/call vs 2 for "advanced") so the free pool — 1,000 API credits/
- * month, no credit card required — is rationed deliberately. Every call logs
- * its credit cost and a running monthly tally until the real ProviderCallLog
- * table lands (Phase 6).
+ * month, no credit card required — is rationed deliberately. Credit costs are
+ * carried on the ProviderEnvelope.creditCost field and persisted to
+ * provider_call_log by the engine.
  *
  * Fail-silent contract: if TAVILY_API_KEY is unset, or the monthly credit
  * pool is exhausted (Tavily answers with a distinct error), this provider
@@ -35,7 +35,7 @@ const MONTHLY_CREDIT_CAP = 1_000;
 let usageMonth = "";
 let monthlyCalls = 0;
 
-function noteCreditCall(query: string, depth: "basic" | "advanced"): void {
+function noteCreditCall(depth: "basic" | "advanced"): number {
   const cost = depth === "advanced" ? 2 : 1;
   const month = new Date().toISOString().slice(0, 7);
   if (month !== usageMonth) {
@@ -43,9 +43,7 @@ function noteCreditCall(query: string, depth: "basic" | "advanced"): void {
     monthlyCalls = 0;
   }
   monthlyCalls += 1;
-  console.log(
-    `[tavily-search] "${query}" depth=${depth} — ${cost} credit(s) · ${monthlyCalls} call(s) logged this month (${usageMonth}, free cap ${MONTHLY_CREDIT_CAP})`,
-  );
+  return cost;
 }
 
 /** True when an error response looks like the monthly pool running dry. */
@@ -98,7 +96,7 @@ export async function fetchTavilyNews(
   // { query, topic:"news", search_depth:"basic", max_results:5 }
   const depth = "basic" as const;
   try {
-    noteCreditCall(request.query, depth);
+    const cost = noteCreditCall(depth);
     const res = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: {
@@ -122,7 +120,7 @@ export async function fetchTavilyNews(
       } else {
         console.warn(`[tavily-search] HTTP ${res.status} from /search — degrading to empty envelope`);
       }
-      return empty();
+      return { ...empty(), creditCost: cost };
     }
 
     const raw = (await res.json()) as RawTavilyResponse;
@@ -156,6 +154,7 @@ export async function fetchTavilyNews(
       fetchedAt: new Date().toISOString(),
       data: items,
       confidenceHint: scoreCount > 0 ? Math.min(1, Math.max(0, scoreSum / scoreCount)) : 0,
+      creditCost: cost,
     };
   } catch (err) {
     console.error("[tavily-search] unexpected failure — degrading to empty envelope:", err);
