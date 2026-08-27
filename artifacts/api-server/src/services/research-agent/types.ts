@@ -94,6 +94,14 @@ export interface ContradictionView {
   existingValue: string;
   /** FK to the conflicting approved fact — null for cross-provider disagreements. */
   existingFactId: string | null;
+  /**
+   * FK to the candidate KnowledgeFact that this contradiction belongs to
+   * (the newly persisted finding). Lets a downstream check resolve
+   * contradiction → factId → review_state in one query to decide whether the
+   * conflict is still unresolved by human review (i.e. review_state is
+   * "discovered"/"validated", not "approved"/"archived").
+   */
+  factId?: string | null;
 }
 
 /** Full session-state projection persisted on research_sessions. */

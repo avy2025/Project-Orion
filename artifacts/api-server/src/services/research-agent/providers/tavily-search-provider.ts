@@ -82,6 +82,7 @@ export async function fetchTavilyNews(
     fetchedAt: new Date().toISOString(),
     data: [],
     confidenceHint: 0,
+    callType: "news-skipped",
   });
 
   const apiKey = getApiKey();

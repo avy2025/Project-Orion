@@ -28,6 +28,14 @@ export interface ProviderEnvelope<T = unknown> {
   confidenceHint: number;
   /** Credit cost for this call — null for always-free providers (Wikipedia). */
   creditCost?: number | null;
+  /**
+   * Call-type discriminator persisted to provider_call_log. Providers may set
+   * this to distinguish a live call from a fallback/no-op (e.g. Apollo uses
+   * "enrichment" for a live lookup vs "lookup-skipped" when no domain or no
+   * API key is present). The engine defaults to the request-class tag when a
+   * provider omits it.
+   */
+  callType?: string | null;
 }
 
 export interface Provider<T = unknown> {

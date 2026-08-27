@@ -327,7 +327,7 @@ export async function runEngine(input: {
         orgId,
         investigationId,
         providerName: envelope.providerName,
-        callType: "lookup",
+        callType: envelope.callType ?? "lookup",
         creditCost: envelope.creditCost ?? null,
       });
       const items = envelope.data as WebEvidenceItem[];
@@ -391,7 +391,7 @@ export async function runEngine(input: {
         orgId,
         investigationId,
         providerName: envelope.providerName,
-        callType: "basic",
+        callType: envelope.callType ?? "basic",
         creditCost: envelope.creditCost ?? null,
       });
       const items = envelope.data as TavilySearchItem[];
@@ -500,6 +500,14 @@ export async function runEngine(input: {
 
       const hasConflict = Boolean(conflict) || Boolean(crossConflict);
       const finding = buildFinding(seed, thread, findingIndex++, investigationId, plan, hasConflict);
+
+      // Persist the candidate finding first so the contradiction objects can
+      // carry its KnowledgeFact id — the link a future trigger check needs to
+      // resolve contradiction → factId → review_state in a single query.
+      const factId = await persistFinding(orgId, userId, companyId, investigationId, seed);
+      finding.factId = factId;
+      persistedFactIds.push(factId);
+
       if (conflict) {
         finding.contradiction = {
           title: `Conflicting evidence for ${seed.category}`,
@@ -513,6 +521,7 @@ export async function runEngine(input: {
           candidateValue: seed.factValue,
           existingValue: conflict.value,
           existingFactId: conflict.id,
+          factId,
         });
         // Notification Center (FR-NOT-01): contradictions must not be hidden.
         await createNotification({
@@ -540,6 +549,7 @@ export async function runEngine(input: {
           candidateValue: seed.factValue,
           existingValue: crossConflict.factValue,
           existingFactId: null,
+          factId,
         });
         await createNotification({
           orgId,
@@ -553,9 +563,6 @@ export async function runEngine(input: {
           link: `/research/${investigationId}`,
         });
       }
-      const factId = await persistFinding(orgId, userId, companyId, investigationId, seed);
-      finding.factId = factId;
-      persistedFactIds.push(factId);
       findings.push(finding);
     }
     agents[ti].status = "complete";

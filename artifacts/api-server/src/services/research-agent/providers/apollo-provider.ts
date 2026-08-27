@@ -209,12 +209,21 @@ export const apolloOrganizationProvider: Provider<WebEvidenceItem[]> = {
     const empty: WebEvidenceItem[] = [];
 
     // Apollo matches by domain; free-text names that don't resolve to one are
-    // skipped without spending credits rather than guessed at.
+    // skipped without spending credits rather than guessed at. Marked as a
+    // fallback so provider_call_log distinguishes skipped lookups from live
+    // enrichment calls (no domain present → no API call could have fired).
     const domain = domainFromQuery(request.query);
-    if (!domain) return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0, creditCost: null };
-    if (!apolloApiKey()) return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0, creditCost: null };
+    if (!domain) {
+      console.warn(`[apollo] no resolvable domain in "${request.query}"; returning fallback (no API call).`);
+      return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0, creditCost: null, callType: "lookup-skipped" };
+    }
+    if (!apolloApiKey()) {
+      console.warn("[apollo] no APOLLO_API_KEY set; returning fallback (no API call).");
+      return { providerName: APOLLO_PROVIDER_NAME, rawResponse: null, fetchedAt, data: empty, confidenceHint: 0, creditCost: null, callType: "lookup-skipped" };
+    }
 
     // Full, untouched Apollo payload — persisted verbatim downstream.
+    console.log(`[apollo] live Organization Enrichment call made for "${domain}".`);
     const rawResponse = await fetchOrganization(domain);
 
     // No-match comes back as 200 + {} (organization key absent) — degrade to empty, never throw.
@@ -231,6 +240,7 @@ export const apolloOrganizationProvider: Provider<WebEvidenceItem[]> = {
       data: items,
       confidenceHint: org ? confidenceFrom(org) : 0,
       creditCost: 1,
+      callType: "enrichment",
     };
   },
 };
