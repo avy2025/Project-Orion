@@ -18,6 +18,13 @@ export interface WebEvidenceItem {
   sourceUrl: string | null;
   snippet: string;
   reliability: number;
+  /**
+   * Normalized registrable domain derived from the evidence (e.g. Wikipedia's
+   * infobox "Website" field → "stripe.com"). Only set when the source
+   * provably carries an official website; consumers (e.g. the Apollo provider)
+   * may use it as a confident, not guessed, domain for a live lookup.
+   */
+  domain?: string | null;
 }
 
 const WIKI_API = "https://en.wikipedia.org/w/api.php";
@@ -70,10 +77,54 @@ function cleanWiki(raw: string): string {
     .trim();
 }
 
+/**
+ * Reduce a raw URL string to its registrable host (strip scheme, www,
+ * path/query, port, trailing slash). Returns null when nothing domain-shaped
+ * survives — the caller then treats it as "no confident domain".
+ */
+export function domainFromUrl(rawUrl: string): string | null {
+  let host = rawUrl.trim().toLowerCase();
+  if (!host) return null;
+  host = host.replace(/^[a-z][a-z0-9+.-]*:\/\//, ""); // scheme
+  host = host.replace(/^www\./, "");
+  host = host.split(/[/?#]/)[0]; // path / query / hash
+  host = host.split(":")[0]; // port
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+  if (!/\.[a-z]{2,}$/.test(host)) return null;
+  return host;
+}
+
+/**
+ * Extract an official-website URL from Wikipedia's infobox "Website" field.
+ * The value is typically a `{{URL|https://…|display}}` template (URL is the
+ * 2nd pipe segment) or a bare URL. `{{Official URL}}` resolves externally to
+ * the article's official site and carries no inline value, so it yields null.
+ */
+export function websiteUrlFromRaw(raw: string): string | null {
+  if (!raw) return null;
+  // Pinch the href out of {{URL|<url>|<display>}} — 2nd pipe-delimited segment.
+  const urlTmpl = raw.match(/\{\{\s*URL\s*[|]([^|}\s]+)/i);
+  if (urlTmpl) return urlTmpl[1].trim();
+  // Bare URL already present.
+  const bare = raw.match(/https?:\/\/[^\s|}\]]+/i);
+  if (bare) return bare[0].trim();
+  return null;
+}
+
+interface InfoboxParse {
+  /** Cleaned firmographic fields (founded, industry, hq, …) — as before. */
+  fields: Record<string, string>;
+  /** Official website URL extracted from the infobox, if any. */
+  websiteUrl: string | null;
+  /** Registrable domain derived from websiteUrl, if any. */
+  websiteDomain: string | null;
+}
+
 /** Extract the first "Infobox company" parameter table from wikitext. */
-function parseInfobox(wikitext: string): Record<string, string> {
+function parseInfobox(wikitext: string): InfoboxParse {
+  const result: InfoboxParse = { fields: {}, websiteUrl: null, websiteDomain: null };
   const start = wikitext.indexOf("{{Infobox");
-  if (start === -1) return {};
+  if (start === -1) return result;
   let depth = 0;
   let i = start;
   let block = "";
@@ -92,12 +143,22 @@ function parseInfobox(wikitext: string): Record<string, string> {
     }
     block += ch;
   }
-  const fields: Record<string, string> = {};
   for (const line of block.split("\n")) {
     const m = line.match(/^\s*\|\s*([A-Za-z_][\w -]*?)\s*=\s*(.+)$/);
-    if (m) fields[m[1].trim().toLowerCase().replace(/\s+/g, "_")] = cleanWiki(m[2]);
+    if (!m) continue;
+    const key = m[1].trim().toLowerCase().replace(/\s+/g, "_");
+    // Website is captured from the RAW value BEFORE cleanWiki strips the
+    // {{URL|…}} template that carries the actual href.
+    if (key === "website" || key === "homepage" || key === "official_website" || key === "url") {
+      const url = websiteUrlFromRaw(m[2]);
+      if (url && !result.websiteUrl) {
+        result.websiteUrl = url;
+        result.websiteDomain = domainFromUrl(url);
+      }
+    }
+    result.fields[key] = cleanWiki(m[2]);
   }
-  return fields;
+  return result;
 }
 
 function toYear(value: string): string {
@@ -136,7 +197,24 @@ export async function gatherWebEvidence(companyName: string): Promise<WebEvidenc
   const sourceUrl = `https://en.wikipedia.org/wiki/${title.replace(/\s+/g, "_")}`;
   const items: WebEvidenceItem[] = [];
 
-  const founded = info.founded ?? info.est ?? "";
+  // Official website — a legitimate piece of company intelligence in its own
+  // right (persisted as evidence) and a confident, not-guessed, domain source
+  // for downstream domain-based lookups (e.g. Apollo Organization Enrichment).
+  if (info.websiteUrl) {
+    const display = new URL(info.websiteUrl).hostname.replace(/^www\./, "") || info.websiteUrl;
+    items.push({
+      category: "expansion",
+      factLabel: "Official Website",
+      factValue: info.websiteUrl,
+      sourceName: "Wikipedia",
+      sourceUrl,
+      snippet: `${title}'s official website is ${info.websiteUrl}.`,
+      reliability: 0.9,
+      domain: info.websiteDomain ?? undefined,
+    });
+  }
+
+  const founded = info.fields.founded ?? info.fields.est ?? "";
   const foundedYear = founded ? toYear(founded) : "";
   if (foundedYear) {
     items.push({
@@ -150,7 +228,7 @@ export async function gatherWebEvidence(companyName: string): Promise<WebEvidenc
     });
   }
 
-  const industry = info.industry ?? info.type ?? "";
+  const industry = info.fields.industry ?? info.fields.type ?? "";
   if (industry && industry.toLowerCase() !== "private") {
     items.push({
       category: "technology_adoption",
@@ -163,7 +241,7 @@ export async function gatherWebEvidence(companyName: string): Promise<WebEvidenc
     });
   }
 
-  const hq = info.hq_location_city ?? info.hq_location ?? info.headquarters ?? "";
+  const hq = info.fields.hq_location_city ?? info.fields.hq_location ?? info.fields.headquarters ?? "";
   if (hq) {
     items.push({
       category: "expansion",
@@ -176,7 +254,7 @@ export async function gatherWebEvidence(companyName: string): Promise<WebEvidenc
     });
   }
 
-  const employees = info.num_employees ?? info.employees ?? "";
+  const employees = info.fields.num_employees ?? info.fields.employees ?? "";
   if (employees) {
     items.push({
       category: "hiring",
@@ -189,7 +267,7 @@ export async function gatherWebEvidence(companyName: string): Promise<WebEvidenc
     });
   }
 
-  const revenue = info.revenue ?? "";
+  const revenue = info.fields.revenue ?? "";
   if (revenue) {
     items.push({
       category: "annual_revenue",
@@ -202,7 +280,7 @@ export async function gatherWebEvidence(companyName: string): Promise<WebEvidenc
     });
   }
 
-  const ceo = info.key_people ?? info.ceo ?? info.chairman ?? "";
+  const ceo = info.fields.key_people ?? info.fields.ceo ?? info.fields.chairman ?? "";
   if (ceo) {
     items.push({
       category: "leadership_move",

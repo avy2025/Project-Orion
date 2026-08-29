@@ -13,6 +13,13 @@ export type ProviderRequestType = "company" | "person" | "news";
 export interface ProviderRequest {
   type: ProviderRequestType;
   query: string;
+  /**
+   * Optional pre-resolved registrable domain for the target, derived from a
+   * trusted source (e.g. Wikipedia's infobox "Website" field) rather than
+   * guessed. Providers that match by domain (Apollo) prefer this over parsing
+   * `query`; others ignore it.
+   */
+  domain?: string | null;
 }
 
 export interface ProviderEnvelope<T = unknown> {
@@ -36,6 +43,13 @@ export interface ProviderEnvelope<T = unknown> {
    * provider omits it.
    */
   callType?: string | null;
+  /**
+   * Where the domain used for this call came from, when the provider matched
+   * by domain: "query" (the input was already domain-shaped) vs
+   * "wikipedia-website" (resolved from Wikipedia's infobox "Website" field).
+   * Null when no domain was available. For debugging/observability only.
+   */
+  resolvedVia?: string | null;
 }
 
 export interface Provider<T = unknown> {
