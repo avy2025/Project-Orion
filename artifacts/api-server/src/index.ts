@@ -1,3 +1,7 @@
+// Load repo-root .env BEFORE any other module reads process.env (dotenv never
+// overrides real environment vars, so shell/Replit Secrets still win).
+import "./lib/loadenv";
+
 import app from "./app";
 import { logger } from "./lib/logger";
 import { startSyncScheduler } from "./services/integrations/scheduler";

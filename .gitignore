@@ -53,3 +53,9 @@ artifacts/api-server/*.out.log
 artifacts/api-server/*.err.log
 artifacts/figma-design/*.out.log
 artifacts/figma-design/*.err.log
+
+# Environment variables — never commit real secrets. The tracked template
+# (.env.example) is explicitly NOT ignored so it can be committed.
+.env
+.env.*
+!.env.example

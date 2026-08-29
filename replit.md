@@ -24,6 +24,18 @@ pnpm --filter @workspace/figma-design run dev
 - The Vite dev proxy forwards `/api/*` to `localhost:5000` and injects `x-dev-user-id` / `x-dev-org-id` / `x-dev-role` so the UI can call protected routes without a token (dev only — never shipped). The seeded dev identity is user `admin-user-id`, org `acme-org-id`.
 - Alternative run: `pnpm --filter @workspace/api-server run start` after `run build`, or serve the built frontend from `artifacts/figma-design/dist/public`.
 
+## Local development secrets
+
+API keys are read from `process.env` (see the research providers, llm, and integrations modules). For local development, copy the committed template and fill in your real keys:
+
+```sh
+cp .env.example .env    # then edit .env with your real keys
+```
+
+The api-server entrypoint loads `.env` via `dotenv` at startup (`artifacts/api-server/src/lib/loadenv.ts`) — no manual shell export needed. dotenv never overrides an already-set variable, so a shell export still wins if you prefer it. `.env` is git-ignored; only `.env.example` (the placeholder template) is committed.
+
+> **Replit deployment is separate.** The deployed Replit app does **not** read your local `.env` — it reads the same keys from **Replit Secrets** (Tools → Secrets), which are injected into `process.env` at deploy time. Local `.env` and Replit Secrets are two separate places, and both need the same keys if you want local dev and the Replit deployment to both work.
+
 ## Verify
 
 ```sh
