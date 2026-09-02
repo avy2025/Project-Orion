@@ -41,6 +41,121 @@ export interface LlmResearchOutput {
   summary: string;
 }
 
+// ── Gemini Synthesis (Phase: persistent synthesis step) ───────────────────
+
+export interface GeminiSynthesisOutput {
+  summary: string;
+  /** Gemini's own confidence assessment if it provided one, else null. */
+  confidence: number | null;
+  /** Raw Gemini response payload — preserved untouched into evidence.rawResponse. */
+  rawResponse: unknown;
+  /** Token usage from usageMetadata in the Gemini response. */
+  tokenUsage: {
+    promptTokens: number;
+    candidatesTokens: number;
+    totalTokens: number;
+  };
+}
+
+/**
+ * Resolve the Gemini API key directly (GEMINI_API_KEY or GOOGLE_API_KEY).
+ * Returns null when neither is set — callers must short-circuit before
+ * attempting any API call.
+ */
+export function getGeminiApiKey(): string | null {
+  const g = process.env.GEMINI_API_KEY?.trim();
+  const goog = process.env.GOOGLE_API_KEY?.trim();
+  if (g && g.length > 0) return g;
+  if (goog && goog.length > 0) return goog;
+  return null;
+}
+
+/**
+ * Call Gemini explicitly for the synthesis role (not via auto-detect).
+ *
+ * When `useGoogleSearch` is true, the request includes the `google_search`
+ * built-in tool so Gemini can ground its synthesis in fresh web data — useful
+ * when the gathered evidence pool is stale or thin.
+ *
+ * Returns null on any failure so callers can fail-silent.
+ */
+export async function callGeminiSynthesis(args: {
+  prompt: string;
+  useGoogleSearch?: boolean;
+}): Promise<GeminiSynthesisOutput | null> {
+  const key = getGeminiApiKey();
+  if (!key) return null;
+
+  const model = process.env.LLM_MODEL || "gemini-2.0-flash";
+  const { prompt, useGoogleSearch = false } = args;
+
+  // Build the tools array: Google Search when requested (generateContent API shape).
+  // Ref: https://ai.google.dev/gemini-api/docs/generate-content/google-search
+  const tools: Array<Record<string, unknown>> = [];
+  if (useGoogleSearch) {
+    tools.push({ google_search: {} });
+  }
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          ...(tools.length > 0 ? { tools } : {}),
+        }),
+      },
+    );
+
+    if (!res.ok) {
+      console.error("[gemini-synthesis] API error", res.status, await res.text());
+      return null;
+    }
+
+    const body = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        totalTokenCount?: number;
+      };
+    };
+
+    const text = body.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    if (!text) return null;
+
+    const usage = body.usageMetadata ?? {};
+
+    return {
+      summary: text,
+      confidence: extractConfidenceFromText(text),
+      rawResponse: body,
+      tokenUsage: {
+        promptTokens: usage.promptTokenCount ?? 0,
+        candidatesTokens: usage.candidatesTokenCount ?? 0,
+        totalTokens: usage.totalTokenCount ?? 0,
+      },
+    };
+  } catch (err) {
+    console.error("[gemini-synthesis] call failed:", err);
+    return null;
+  }
+}
+
+/**
+ * Best-effort extraction of a confidence score from Gemini's natural-language
+ * output. Looks for patterns like "confidence: 85" or "confidence score: 72/100".
+ * Returns null when no score can be parsed — the caller documents the default.
+ */
+function extractConfidenceFromText(text: string): number | null {
+  const m = text.match(/confidence[:\s]+(\d{1,3})\s*(?:\/\s*100)?/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return n >= 0 && n <= 100 ? n : null;
+}
+
 export function getLlmProvider(): string | null {
   const configured = process.env.LLM_PROVIDER?.toLowerCase();
   if (configured) return configured;

@@ -26,7 +26,8 @@ import {
 } from "@workspace/db/schema";
 import type { ResearchPlan } from "./plans";
 import { getResearchPlan } from "./plans";
-import { callLlmResearch } from "./llm";
+import { callLlmResearch, callGeminiSynthesis, getGeminiApiKey } from "./llm";
+import { shouldTriggerGeminiSynthesis } from "./gemini-synthesis";
 import { routeProviderRequest } from "./providers/provider-registry";
 import { logProviderCall } from "./providers/call-log";
 import type { TavilySearchItem } from "./providers/tavily-search-provider";
@@ -265,6 +266,10 @@ export async function runEngine(input: {
   const contradictions: ContradictionView[] = [];
   const breakdown: Array<{ label: string; score: number }> = [];
   const persistedFactIds: string[] = [];
+  /** Provider coverage tracking for the Gemini synthesis trigger. */
+  const contributingProviders: Set<string> = new Set();
+  let apolloReturnedEmpty = false;
+  let wikipediaThin = false;
   const agents: AgentActivity[] = plan.threads.map((t) => ({
     name: t.agentName,
     task: t.task,
@@ -320,7 +325,6 @@ export async function runEngine(input: {
   if (targetName) {
     const envelopes = await routeProviderRequest({ type: "company", query: targetName });
     const gatheredSeeds: EvidenceSeed[] = [];
-    const contributingProviders: string[] = [];
     for (const envelope of envelopes) {
       // Log provider call for cost tracking (Phase 6).
       await logProviderCall({
@@ -331,8 +335,12 @@ export async function runEngine(input: {
         creditCost: envelope.creditCost ?? null,
       });
       const items = envelope.data as WebEvidenceItem[];
+      // Track provider coverage for Gemini synthesis trigger decisions FIRST,
+      // before the empty-items short-circuit so "thin coverage" is detected.
+      if (envelope.providerName === "apollo") apolloReturnedEmpty = !items || items.length === 0;
+      if (envelope.providerName === "wikipedia") wikipediaThin = !items || items.length === 0;
       if (!items || items.length === 0) continue;
-      contributingProviders.push(envelope.providerName);
+      contributingProviders.add(envelope.providerName);
       for (const [i, w] of items.entries()) {
         gatheredSeeds.push({
           id: `web-${envelope.providerName}-${investigationId.slice(0, 8)}-${i}`,
@@ -369,7 +377,7 @@ export async function runEngine(input: {
       }
       pushEvent(
         "Web Intelligence Agent",
-        `Gathered ${gatheredSeeds.length} live evidence record(s) from ${contributingProviders.join(" + ")} for "${targetName}"`,
+        `Gathered ${gatheredSeeds.length} live evidence record(s) from ${[...contributingProviders].join(" + ")} for "${targetName}"`,
         "data",
       );
     }
@@ -652,6 +660,101 @@ export async function runEngine(input: {
     summary = buildSummary(context, findings, contradictions);
   }
 
+  // ── Gemini Synthesis (Phase: persistent synthesis step) ──────────────────
+  // This is NOT the generic LLM enrichment above. It is a selectively-triggered,
+  // persisted synthesis step that reconciles unresolved contradictions.
+  const geminiKey = getGeminiApiKey();
+  if (geminiKey) {
+    let unresolvedContradictions = contradictions.filter((c) => c.factId != null);
+    if (unresolvedContradictions.length > 0) {
+      const factIds = unresolvedContradictions.map((c) => c.factId!);
+      const linkedFacts = await db
+        .select({ id: knowledgeFacts.id, reviewState: knowledgeFacts.reviewState })
+        .from(knowledgeFacts)
+        .where(and(inArray(knowledgeFacts.id, factIds), isNull(knowledgeFacts.archivedAt)));
+      const discovered = new Set(
+        linkedFacts.filter((f) => f.reviewState === "discovered").map((f) => f.id),
+      );
+      unresolvedContradictions = unresolvedContradictions.filter((c) => discovered.has(c.factId!));
+    }
+
+    const explicitSynthesis = input.query?.toLowerCase().includes("synthes") ||
+      input.objective.toLowerCase().includes("summar") ||
+      input.objective.toLowerCase().includes("synthes") ||
+      input.title.toLowerCase().includes("synthes");
+
+    const trigger = shouldTriggerGeminiSynthesis({
+      contradictions: unresolvedContradictions,
+      providerCount: contributingProviders.size,
+      requestedSynthesis: Boolean(explicitSynthesis),
+      apolloReturnedEmpty,
+      wikipediaThin,
+    });
+
+    if (trigger.shouldTrigger) {
+      pushEvent("Gemini Synthesis", trigger.reason, "agent");
+      const prompt = buildGeminiSynthesisPrompt(context, findings, unresolvedContradictions, pool);
+      const result = await callGeminiSynthesis({
+        prompt,
+        // Google Search tool: useful when evidence is stale or thin.
+        useGoogleSearch: unresolvedContradictions.length === 0,
+      });
+
+      if (result) {
+        // Persist the synthesis as a real Evidence row (BR-SW-03) and link it
+        // to a knowledge_facts row whose confidence reflects Gemini's own score.
+        const synthEvidenceId = await persistGeminiSynthesis(
+          orgId,
+          userId,
+          companyId,
+          investigationId,
+          context,
+          result,
+        );
+        if (synthEvidenceId) {
+          // Link the same knowledge_fact to the underlying evidence rows that
+          // the synthesis actually drew from (the traceable "Why?" chain).
+          const sourceEvidenceIds = new Set<string>();
+          for (const c of unresolvedContradictions) {
+            const target = findings.find((f) => f.factId === c.factId);
+            if (target) {
+              for (const eid of target.evidenceIds) sourceEvidenceIds.add(eid);
+            }
+          }
+          await linkFactEvidence(synthEvidenceId, [...sourceEvidenceIds]);
+
+          // Log the provider call (provider_call_log). Gemini bills in tokens,
+          // not credits — the creditCost column stores the total token count.
+          await logProviderCall({
+            orgId,
+            investigationId,
+            providerName: "gemini-synthesis",
+            callType: "synthesis",
+            creditCost: result.tokenUsage.totalTokens || null,
+          });
+
+          // Reflect the synthesis as an evidence view.
+          evidenceViews.push({
+            id: synthEvidenceId,
+            title: "Gemini synthesis",
+            snippet: result.summary.slice(0, 240),
+            source: "gemini-synthesis",
+            date: new Date().toLocaleDateString(),
+            relevance: relevanceFrom(result.confidence ?? 65),
+            url: null,
+          });
+
+          // Gemini's synthesis becomes the session summary.
+          summary = result.summary;
+        }
+      }
+    } else {
+      console.log(`[gemini-synthesis] not triggered: ${trigger.reason}`);
+    }
+  } else {
+    console.log("[gemini-synthesis] no GEMINI_API_KEY/GOOGLE_API_KEY configured; skipping synthesis");
+  }
+
   // Per SRS §9.10, every fact must link ≥1 evidence: reflect evidence views.
   for (const f of findings) {
     for (const eid of f.evidenceIds) {
@@ -806,6 +909,151 @@ async function persistFinding(
     .onConflictDoNothing();
 
   return fact.id;
+}
+
+/**
+ * Persist a Gemini synthesis as an Evidence row and a KnowledgeFact row.
+ * The Evidence carries providerName "gemini-synthesis", the raw Gemini
+ * response (untouched), and a confidence score derived from Gemini's own
+ * output when available, else a documented default of 0.65.
+ *
+ * Returns the new Evidence id, or null on failure (fail-silent).
+ */
+async function persistGeminiSynthesis(
+  orgId: string,
+  userId: string | null,
+  companyId: string | null,
+  investigationId: string,
+  context: CompanyContext | null,
+  result: { summary: string; confidence: number | null; rawResponse: unknown },
+): Promise<string | null> {
+  const DEFAULT_GEMINI_CONFIDENCE = 0.65;
+  const confidence = result.confidence != null ? result.confidence / 100 : DEFAULT_GEMINI_CONFIDENCE;
+
+  try {
+    const [ev] = await db
+      .insert(evidence)
+      .values({
+        orgId,
+        sourceType: "ai_research",
+        providerName: "gemini-synthesis",
+        sourceName: "Gemini synthesis",
+        sourceUrl: null,
+        sourceDate: null,
+        fetchedAt: new Date(),
+        content: result.summary,
+        contentHash: null,
+        rawResponse: result.rawResponse,
+        reliabilityScore: confidence,
+        verificationStatus: "pending",
+        collectedBy: "research_agent",
+        investigationId,
+      })
+      .returning();
+
+    const [fact] = await db
+      .insert(knowledgeFacts)
+      .values({
+        orgId,
+        subjectType: "company",
+        subjectId: companyId ?? investigationId,
+        category: "synthesis",
+        label: "Gemini synthesis",
+        value: result.summary,
+        reviewState: "discovered",
+        verificationStatus: "pending",
+        confidenceScore: confidence,
+        modifiedBy: userId,
+        modificationReason: `gemini-synthesis for investigation ${investigationId}`,
+      })
+      .returning();
+
+    await db
+      .insert(factEvidence)
+      .values({ factId: fact.id, evidenceId: ev.id })
+      .onConflictDoNothing();
+
+    return ev.id;
+  } catch (err) {
+    console.error("[gemini-synthesis] failed to persist synthesis evidence:", err);
+    return null;
+  }
+}
+
+/**
+ * Link a knowledge_fact to the underlying evidence rows the synthesis drew from.
+ * This is what makes the "Why?" explainability view traceable: the synthesis
+ * fact's id points back to both the synthesis evidence and each source row.
+ */
+async function linkFactEvidence(
+  synthEvidenceId: string,
+  sourceEvidenceIds: string[],
+): Promise<void> {
+  try {
+    // The synthesis fact is the one we created in persistGeminiSynthesis with
+    // category "synthesis". Find its id by looking up the evidence back-link.
+    const links = await db
+      .select({ factId: factEvidence.factId })
+      .from(factEvidence)
+      .where(eq(factEvidence.evidenceId, synthEvidenceId));
+    const factId = links[0]?.factId;
+    if (!factId) return;
+
+    // Link that same knowledge_fact to each source evidence row.
+    for (const eid of sourceEvidenceIds) {
+      await db
+        .insert(factEvidence)
+        .values({ factId, evidenceId: eid })
+        .onConflictDoNothing();
+    }
+  } catch (err) {
+    console.error("[gemini-synthesis] failed to link source evidence:", err);
+  }
+}
+
+/**
+ * Build the Gemini synthesis prompt from the session's context, findings,
+ * unresolved contradictions, and evidence pool.
+ */
+function buildGeminiSynthesisPrompt(
+  context: CompanyContext | null,
+  findings: ResearchFinding[],
+  unresolvedContradictions: ContradictionView[],
+  pool: EvidenceSeed[],
+): string {
+  const name = context?.name ?? "the target company";
+  const parts: string[] = [];
+  parts.push(
+    `You are Orion's Research Agent performing a SYNTHESIS step for "${name}".`,
+    "",
+    "GATHERED EVIDENCE:",
+  );
+  if (pool.length > 0) {
+    parts.push(...pool.map((p) => `- [${p.category}] ${p.factLabel} = ${p.factValue} (${p.sourceName})`));
+  } else {
+    parts.push("- (no structured evidence gathered)");
+  }
+  if (findings.length > 0) {
+    parts.push("", "FINDINGS:", ...findings.map((f) => `- ${f.title}: ${f.detail}`));
+  }
+  if (unresolvedContradictions.length > 0) {
+    parts.push(
+      "",
+      "UNRESOLVED CONTRADICTIONS:",
+      ...unresolvedContradictions.map(
+        (c) => `- ${c.category}: "${c.candidateValue}" (candidate) vs "${c.existingValue}" (existing)`,
+      ),
+    );
+  }
+  parts.push(
+    "",
+    "Your task: PRODUCE A CONFLICT-RESOLVED SYNTHESIS. Reconcile the contradictory" +
+      " evidence where possible. When the evidence is thin or stale, use Google" +
+      " Search to find corroborating data. Clearly state which value you recommend" +
+      " and why. If you state a confidence score, format it as 'confidence: N' where" +
+      " N is 0-100. Do not fabricate sources.",
+  );
+  return parts.join("\n");
 }
 
 function buildFinding(
