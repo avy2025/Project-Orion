@@ -99,49 +99,84 @@ export async function callGeminiSynthesis(args: {
   }
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          ...(tools.length > 0 ? { tools } : {}),
-        }),
-      },
-    );
+    const MAX_ATTEMPTS = 4;
+    // Abort a single attempt that hangs (Common: a slow 503-draining HTTP response).
+    const attemptTimeoutMs = Number(process.env.GEMINI_SYNTHESIS_ATTEMPT_TIMEOUT_MS) || 90_000;
+    let lastStatus = 0;
+    let lastBody: string | null = null;
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
+      let res: Response;
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+          {
+            method: "POST",
+            signal: controller.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              ...(tools.length > 0 ? { tools } : {}),
+            }),
+          },
+        );
+      } finally {
+        clearTimeout(timer);
+      }
 
-    if (!res.ok) {
-      console.error("[gemini-synthesis] API error", res.status, await res.text());
-      return null;
+      if (res.ok) {
+        const body = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          usageMetadata?: {
+            promptTokenCount?: number;
+            candidatesTokenCount?: number;
+            totalTokenCount?: number;
+          };
+        };
+
+        const text = body.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        if (!text) return null;
+
+        const usage = body.usageMetadata ?? {};
+
+        return {
+          summary: text,
+          confidence: extractConfidenceFromText(text),
+          rawResponse: body,
+          tokenUsage: {
+            promptTokens: usage.promptTokenCount ?? 0,
+            candidatesTokens: usage.candidatesTokenCount ?? 0,
+            totalTokens: usage.totalTokenCount ?? 0,
+          },
+        };
+      }
+
+      // Transient 5xx / 429: retry with exponential backoff. Do not retry 4xx.
+      const retriable = res.status >= 500 || res.status === 429;
+      if (!retriable) {
+        console.error("[gemini-synthesis] API error", res.status, await res.text());
+        return null;
+      }
+
+      lastStatus = res.status;
+      lastBody = await res.text();
+      // Retry after a short hold; 429 windows reset every ~minute so give the
+      // retry a full minute to land in a fresh window. Cap so a truly dead
+      // endpoint cannot stall the session for many minutes.
+      const baseDelayMs = Number(process.env.GEMINI_SYNTHESIS_RETRY_DELAY_MS) || 1000;
+      const sleepMs = Math.min(baseDelayMs * 2 ** (attempt - 1), 8 * 60 * 1000);
+      console.error(
+        `[gemini-synthesis] API error ${res.status} (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in ${sleepMs}ms`,
+      );
+      await new Promise((r) => setTimeout(r, sleepMs));
     }
-
-    const body = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      usageMetadata?: {
-        promptTokenCount?: number;
-        candidatesTokenCount?: number;
-        totalTokenCount?: number;
-      };
-    };
-
-    const text = body.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    if (!text) return null;
-
-    const usage = body.usageMetadata ?? {};
-
-    return {
-      summary: text,
-      confidence: extractConfidenceFromText(text),
-      rawResponse: body,
-      tokenUsage: {
-        promptTokens: usage.promptTokenCount ?? 0,
-        candidatesTokens: usage.candidatesTokenCount ?? 0,
-        totalTokens: usage.totalTokenCount ?? 0,
-      },
-    };
+    console.error("[gemini-synthesis] API error (final)", lastStatus, lastBody);
+    return null;
   } catch (err) {
-    console.error("[gemini-synthesis] call failed:", err);
+    // Timeout aborts surface here; treat as a retriable 5xx-style transient.
+    const aborted = err instanceof Error && err.name === "AbortError";
+    console.error(`[gemini-synthesis] call failed${aborted ? " (timeout)" : ""}:`, err);
     return null;
   }
 }
