@@ -86,7 +86,9 @@ export async function callGeminiSynthesis(args: {
   const key = getGeminiApiKey();
   if (!key) return null;
 
-  const model = process.env.LLM_MODEL || "gemini-2.0-flash";
+  const model =
+    process.env.LLM_MODEL ||
+    (process.env.GEMINI_SYNTHESIS_MODEL ?? "gemini-3.7-flash") || "gemini-3.6-flash";
   const { prompt, useGoogleSearch = false } = args;
 
   // Build the tools array: Google Search when requested (generateContent API shape).
@@ -370,7 +372,8 @@ async function callGemini(args: {
   key: string;
   input: { objective: string; companyName: string; planLabel: string; context: string };
 }): Promise<LlmResearchOutput | null> {
-  const model = process.env.LLM_MODEL || "gemini-2.0-flash";
+  const model =
+    process.env.LLM_MODEL || (process.env.GEMINI_SYNTHESIS_MODEL ?? "gemini-3.7-flash") || "gemini-3.6-flash";
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${args.key}`,
     {
