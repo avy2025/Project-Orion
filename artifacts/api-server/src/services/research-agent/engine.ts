@@ -984,6 +984,11 @@ async function persistGeminiSynthesis(
  * Link a knowledge_fact to the underlying evidence rows the synthesis drew from.
  * This is what makes the "Why?" explainability view traceable: the synthesis
  * fact's id points back to both the synthesis evidence and each source row.
+ *
+ * Source evidence ids come from provider-gathered findings, which may include
+ * virtual ids (e.g. "web-wikipedia-<session>-1") that have no corresponding
+ * row in the `evidence` table. Only ids that actually exist as evidence rows
+ * can be linked — otherwise the insert violates the fact_evidence FK.
  */
 async function linkFactEvidence(
   synthEvidenceId: string,
@@ -999,12 +1004,19 @@ async function linkFactEvidence(
     const factId = links[0]?.factId;
     if (!factId) return;
 
-    // Link that same knowledge_fact to each source evidence row.
-    for (const eid of sourceEvidenceIds) {
-      await db
-        .insert(factEvidence)
-        .values({ factId, evidenceId: eid })
-        .onConflictDoNothing();
+    if (sourceEvidenceIds.length > 0) {
+      const existing = await db
+        .select({ id: evidence.id })
+        .from(evidence)
+        .where(and(inArray(evidence.id, sourceEvidenceIds), isNull(evidence.archivedAt)));
+
+      // Link that same knowledge_fact to each real source evidence row.
+      for (const row of existing) {
+        await db
+          .insert(factEvidence)
+          .values({ factId, evidenceId: row.id })
+          .onConflictDoNothing();
+      }
     }
   } catch (err) {
     console.error("[gemini-synthesis] failed to link source evidence:", err);
