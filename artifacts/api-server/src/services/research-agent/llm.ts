@@ -104,6 +104,7 @@ export async function callGeminiSynthesis(args: {
     const attemptTimeoutMs = Number(process.env.GEMINI_SYNTHESIS_ATTEMPT_TIMEOUT_MS) || 90_000;
     let lastStatus = 0;
     let lastBody: string | null = null;
+    let lastRetryAfter: string | null = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
@@ -161,17 +162,20 @@ export async function callGeminiSynthesis(args: {
 
       lastStatus = res.status;
       lastBody = await res.text();
+      lastRetryAfter = res.headers.get("retry-after");
       // Retry after a short hold; 429 windows reset every ~minute so give the
       // retry a full minute to land in a fresh window. Cap so a truly dead
       // endpoint cannot stall the session for many minutes.
       const baseDelayMs = Number(process.env.GEMINI_SYNTHESIS_RETRY_DELAY_MS) || 1000;
       const sleepMs = Math.min(baseDelayMs * 2 ** (attempt - 1), 8 * 60 * 1000);
       console.error(
-        `[gemini-synthesis] API error ${res.status} (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in ${sleepMs}ms`,
+        `[gemini-synthesis] API error ${res.status} (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in ${sleepMs}ms` +
+          (lastRetryAfter ? `; retry-after=${lastRetryAfter}` : ""),
       );
       await new Promise((r) => setTimeout(r, sleepMs));
     }
     console.error("[gemini-synthesis] API error (final)", lastStatus, lastBody);
+    if (lastRetryAfter) console.error(`[gemini-synthesis] retry-after=${lastRetryAfter} (status ${lastStatus})`);
     return null;
   } catch (err) {
     // Timeout aborts surface here; treat as a retriable 5xx-style transient.
