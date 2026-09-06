@@ -68,6 +68,7 @@ const proof = {
     cleanCompanyId: CLEAN_COMPANY_ID,
     port: PORT,
     databaseUrl: DATABASE_URL.replace(/\/\/[^/@]+@/, "//***@"),
+    rateLimitErrors: [],
   },
   seeds: null,
   conflict: null,
@@ -397,6 +398,60 @@ async function verifyCleanSession(session) {
   return result;
 }
 
+/**
+ * Parse quota/rate-limit events out of the captured server log so the proof
+ * records exactly what Gemini reported (status, attempt, backoff, Retry-After,
+ * and the 429 error body) — this is what answers "which quota did we hit?".
+ */
+function extractRateLimitErrors(logText) {
+  const lines = String(logText).split(/\r?\n/);
+  const events = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const attempt = line.match(/\[gemini-synthesis\] API error (\d+) \(attempt (\d+)\/(\d+)\); retrying in (\d+)ms(?:; retry-after=(\S+))?/);
+    if (attempt) {
+      events.push({
+        kind: "attempt",
+        status: Number(attempt[1]),
+        attempt: Number(attempt[2]),
+        maxAttempts: Number(attempt[3]),
+        backoffMs: Number(attempt[4]),
+        retryAfter: attempt[5] ?? null,
+      });
+      continue;
+    }
+    const finalLine = line.match(/\[gemini-synthesis\] API error \(final\) (\d+)(?::)?/);
+    if (!finalLine) continue;
+    const status = Number(finalLine[1]);
+    const bodyLines = [];
+    let depth = 0;
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j].trim();
+      if (!l) continue;
+      if (l.startsWith("{")) depth += 1;
+      else if (l.startsWith("}")) depth -= 1;
+      else if (depth === 0) break;
+      bodyLines.push(l);
+      if (depth <= 0) break;
+    }
+    let body = bodyLines.join("\n");
+    try {
+      body = JSON.parse(body);
+    } catch {}
+    const event = { kind: "final", status, body };
+    const retryAfterRe = /\[gemini-synthesis\] retry-after=(\S+)/;
+    for (let j = i + 1; j < Math.min(lines.length, i + 40); j++) {
+      const m = lines[j].match(retryAfterRe);
+      if (m) {
+        event.retryAfter = m[1].replace(/ \(status \d+\)$/, "");
+        break;
+      }
+    }
+    events.push(event);
+  }
+  return events;
+}
+
 /** Persist the fully-gathered proof to verify-proof.json BEFORE cleanup. */
 async function saveProof(p) {
   await fs.promises.writeFile(PROOF_FILE, JSON.stringify(p, null, 2), "utf8");
@@ -485,6 +540,7 @@ try {
 } finally {
   // STRICT ORDERING: persist every gathered proof query BEFORE any cleanup step.
   // cleanup() must stay the last DB-touching action in this script.
+  proof.meta.rateLimitErrors = extractRateLimitErrors(serverLog);
   try {
     await saveProof(proof);
   } catch (err) {
