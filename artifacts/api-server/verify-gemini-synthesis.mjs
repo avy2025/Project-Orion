@@ -8,10 +8,18 @@
  *     non-empty rawResponse (Gemini's real output)
  *   - fact_evidence links the synthesis knowledge_fact to BOTH the synthesis
  *     evidence row AND the original conflicting evidence rows it synthesized from
- *   - a second, clean, no-conflict session creates NO gemini-synthesis row
+ *   - a second, clean session with no contradictions produces NO gemini-synthesis row
+ *
+ * Ordering guarantee (the reason this script exists in its current shape):
+ *   EVERY verification query is gathered into a `proof` object and persisted to
+ *   verify-proof.json BEFORE cleanup() runs. Cleanup is strictly the last action —
+ *   it is never interleaved with proof-gathering, and the persisted proof does not
+ *   depend on post-cleanup DB state (the previously-captured fact_evidence join was
+ *   degraded by cleanup removing 2 seeded evidence links before the join proof was
+ *   recorded).
  *
  * Run:  node verify-gemini-synthesis.mjs
- * Requires: apt API server built (dist/index.mjs), GEMINI_API_KEY in .env.
+ * Requires: api server built (dist/index.mjs), GEMINI_API_KEY in .env.
  */
 
 import { spawn } from "node:child_process";
@@ -27,6 +35,7 @@ const { Client } = require("pg");
 const PORT = process.env.TEST_PORT || "6011";
 const BASE = `http://localhost:${PORT}`;
 const DATABASE_URL = process.env.DATABASE_URL || "postgresql://postgres@127.0.0.1:5432/orion";
+const PROOF_FILE = path.join(__dirname, "verify-proof.json");
 
 const ORG = "acme-org-id"; // org that owns the seeded test companies
 const OWNER = "admin-user-id";
@@ -48,6 +57,22 @@ let seededEvidenceIds = [];
 let seededLinkIds = [];
 let conflictSessionId = null;
 let cleanSessionId = null;
+
+// Every verification query accumulates here and is persisted to PROOF_FILE
+// BEFORE cleanup() runs anywhere.
+const proof = {
+  meta: {
+    runId: new Date().toISOString(),
+    org: ORG,
+    companyId: COMPANY_ID,
+    cleanCompanyId: CLEAN_COMPANY_ID,
+    port: PORT,
+    databaseUrl: DATABASE_URL.replace(/\/\/[^/@]+@/, "//***@"),
+  },
+  seeds: null,
+  conflict: null,
+  clean: null,
+};
 
 async function pg() {
   if (!db) {
@@ -197,6 +222,187 @@ async function startServer() {
   await waitForReady();
 }
 
+/**
+ * Gather + assert ALL conflict-session proof queries into `result` and print the
+ * human-readable checks. No data is mutated here — cleanup runs later, in finally.
+ */
+async function verifyConflictSession(session) {
+  const c = await pg();
+  const sessionId = session.id;
+  const contradictions = session.contradictions || [];
+  const result = {
+    sessionId,
+    contradictionCount: contradictions.length,
+    contradictions,
+    providerCallLogRows: [],
+    synthEvidenceRows: [],
+    linkRows: [],
+    checks: {},
+    geminiTextExcerpt: "",
+  };
+  console.log(`  Contradictions detected: ${contradictions.length}`);
+  console.log("  Contradictions:", JSON.stringify(contradictions, null, 2));
+
+  // 3a. provider_call_log gemini-synthesis row with real token cost
+  const callLog = await c.query(
+    `SELECT provider_name, call_type, credit_cost, investigation_id, created_at
+     FROM provider_call_log
+     WHERE org_id = $1 AND provider_name = 'gemini-synthesis' AND investigation_id = $2
+     ORDER BY created_at DESC`,
+    [ORG, sessionId],
+  );
+  result.providerCallLogRows = callLog.rows;
+  console.log("\n  provider_call_log gemini-synthesis rows:", JSON.stringify(callLog.rows, null, 2));
+  if (callLog.rows.length === 0) {
+    console.error("  FAIL: no gemini-synthesis row in provider_call_log for session #1");
+    result.checks.callLog = { ok: false, reason: "no gemini-synthesis row" };
+    throw new ProofFailure("callLog");
+  }
+  const cost = callLog.rows[0].credit_cost;
+  if (!cost || cost <= 0) {
+    console.error("  FAIL: gemini-synthesis credit_cost not a positive token count:", cost);
+    result.checks.callLog = { ok: false, cost };
+    throw new ProofFailure("callLogCost");
+  }
+  console.log(`  OK: gemini-synthesis call logged with credit_cost=${cost} (token count)`);
+  result.checks.callLog = { ok: true, cost };
+
+  // 3b. evidence row with providerName gemini-synthesis and real rawResponse
+  const synthEvidence = await c.query(
+    `SELECT e.id, e.provider_name, e.source_name, e.content, e.raw_response, e.reliability_score,
+            e.fetched_at, kf.id AS fact_id, kf.review_state, kf."value"
+     FROM evidence e
+     LEFT JOIN fact_evidence fe ON fe.evidence_id = e.id
+     LEFT JOIN knowledge_facts kf ON kf.id = fe.fact_id
+     WHERE e.org_id = $1 AND e.provider_name = 'gemini-synthesis' AND e.investigation_id = $2
+     ORDER BY e.created_at DESC LIMIT 1`,
+    [ORG, sessionId],
+  );
+  result.synthEvidenceRows = synthEvidence.rows;
+  console.log("\n  gemini-synthesis evidence row:", JSON.stringify(synthEvidence.rows, null, 2));
+  if (synthEvidence.rows.length === 0) {
+    console.error("  FAIL: no gemini-synthesis evidence row");
+    result.checks.evidence = { ok: false, reason: "no evidence row" };
+    throw new ProofFailure("evidence");
+  }
+  const ev = synthEvidence.rows[0];
+  const raw = ev.raw_response;
+  const geminiText =
+    raw && typeof raw === "object" && raw.candidates?.[0]?.content?.parts?.[0]?.text
+      ? raw.candidates[0].content.parts[0].text
+      : (raw && typeof raw === "string" ? raw : null);
+  const textLen = geminiText ? geminiText.length : 0;
+  console.log(`  raw_response is object: ${typeof raw === "object" && raw !== null}`);
+  console.log(`  Gemini answer text length in raw_response: ${textLen}`);
+  if (!raw || textLen === 0) {
+    console.error("  FAIL: raw_response is empty/stub, not a real Gemini response");
+    result.checks.evidence = { ok: false, reason: "empty/stub raw_response", textLen };
+    throw new ProofFailure("evidenceText");
+  }
+  console.log(`  OK: raw_response contains real Gemini output (${textLen} chars)`);
+  result.checks.evidence = { ok: true, textLen, evidenceId: ev.id, factId: ev.fact_id };
+  result.geminiTextExcerpt = geminiText.slice(0, 600);
+  console.log("\n  --- Gemini synthesis output (first 600 chars) ---");
+  console.log("  " + result.geminiTextExcerpt.replace(/\n/g, "\n  "));
+  console.log("  ---------------------------------------------");
+
+  // 3c. fact_evidence links: synthesis fact -> BOTH synthesis evidence AND source evidence
+  const links = await c.query(
+    `SELECT fe.fact_id, fe.evidence_id, e.provider_name
+     FROM fact_evidence fe
+     JOIN evidence e ON e.id = fe.evidence_id
+     WHERE fe.fact_id IN (
+       SELECT fe2.fact_id FROM fact_evidence fe2
+       JOIN evidence e2 ON e2.id = fe2.evidence_id
+       WHERE e2.provider_name = 'gemini-synthesis' AND e2.org_id = $1 AND e2.investigation_id = $2
+     )
+     ORDER BY e.provider_name`,
+    [ORG, sessionId],
+  );
+  result.linkRows = links.rows;
+  console.log("\n  fact_evidence links for the synthesis fact:");
+  console.log("  " + JSON.stringify(links.rows, null, 2));
+  const synthLink = links.rows.find((r) => r.provider_name === "gemini-synthesis");
+  const sources = links.rows.filter((r) => r.provider_name && r.provider_name !== "gemini-synthesis");
+  if (!synthLink) {
+    console.error("  FAIL: synthesis evidence not linked via fact_evidence");
+    result.checks.links = { ok: false, reason: "synthesis evidence not linked" };
+    throw new ProofFailure("linksSynth");
+  }
+  console.log("  OK: synthesis evidence linked to fact", synthLink.fact_id);
+  if (sources.length === 0) {
+    console.error("  FAIL: synthesis fact NOT linked to any source evidence rows");
+    result.checks.links = { ok: false, reason: "no source evidence linked" };
+    throw new ProofFailure("linksSources");
+  }
+  console.log(
+    `  OK: synthesis fact linked to ${sources.length} source evidence row(s): ${sources
+      .map((s) => `${s.provider_name}(${s.evidence_id.slice(0, 8)})`)
+      .join(", ")}`,
+  );
+  result.checks.links = {
+    ok: true,
+    synthesisEvidenceId: synthLink.evidence_id,
+    linkedProviderCount: new Set(links.rows.map((r) => r.provider_name)).size,
+    sourceLinkCount: sources.length,
+  };
+  return result;
+}
+
+/** Gather + assert the clean-session selectivity queries into `result`. */
+async function verifyCleanSession(session) {
+  const c = await pg();
+  const sessionId = session.id;
+  const cleanContradictions = session.contradictions || [];
+  const result = {
+    sessionId,
+    contradictionCount: cleanContradictions.length,
+    cleanCallLogRows: [],
+    cleanEvidenceRows: [],
+    checks: {},
+  };
+  console.log(`  Session #2 contradictions: ${cleanContradictions.length}`);
+  if (cleanContradictions.length > 0) {
+    console.error("  WARN: clean session unexpectedly had contradictions; selectivity check is inconclusive");
+  }
+
+  const cleanLog = await c.query(
+    `SELECT provider_name, call_type, credit_cost, investigation_id
+     FROM provider_call_log
+     WHERE org_id = $1 AND investigation_id = $2 AND provider_name = 'gemini-synthesis'`,
+    [ORG, sessionId],
+  );
+  result.cleanCallLogRows = cleanLog.rows;
+  if (cleanLog.rows.length > 0) {
+    console.error("  FAIL: gemini-synthesis row found for clean session (should be none)");
+    result.checks.callLog = { ok: false, rows: cleanLog.rows };
+    throw new ProofFailure("cleanCallLog");
+  }
+  console.log("  OK: NO gemini-synthesis provider_call_log row for clean session — selectivity confirmed");
+  result.checks.callLog = { ok: true, rowCount: 0 };
+
+  const cleanSynthEvidence = await c.query(
+    `SELECT id FROM evidence WHERE org_id = $1 AND provider_name = 'gemini-synthesis' AND investigation_id = $2`,
+    [ORG, sessionId],
+  );
+  result.cleanEvidenceRows = cleanSynthEvidence.rows;
+  if (cleanSynthEvidence.rows.length > 0) {
+    console.error("  FAIL: gemini-synthesis evidence found for clean session");
+    result.checks.evidence = { ok: false, rows: cleanSynthEvidence.rows };
+    throw new ProofFailure("cleanEvidence");
+  }
+  console.log("  OK: NO gemini-synthesis evidence row for clean session");
+  result.checks.evidence = { ok: true, rowCount: 0 };
+  console.log(`\n  Session #2 final contradictions: ${cleanContradictions.length}`);
+  return result;
+}
+
+/** Persist the fully-gathered proof to verify-proof.json BEFORE cleanup. */
+async function saveProof(p) {
+  await fs.promises.writeFile(PROOF_FILE, JSON.stringify(p, null, 2), "utf8");
+  console.log(`\n  Verification proof captured and saved to ${PROOF_FILE} (pre-cleanup).`);
+}
+
 async function cleanup() {
   const c = await pg();
   try {
@@ -219,6 +425,8 @@ async function cleanup() {
   if (server) server.kill();
 }
 
+class ProofFailure extends Error {}
+
 // ─── MAIN ───────────────────────────────────────────────────────────────────
 let exitCode = 0;
 try {
@@ -237,9 +445,15 @@ try {
     [ORG],
   );
   console.log("  Seeded pair in DB:", JSON.stringify(check.rows));
+  proof.seeds = {
+    seededFactIds: seededFactIds.map((id) => id),
+    seededEvidenceIds: seededEvidenceIds.map((id) => id),
+    seededLinkIds: seededLinkIds.map((id) => id),
+    seededPair: check.rows,
+  };
 
   console.log("\n=== STEP 3: run session #1 (conflict) and verify Gemini persistence ===");
-  const { sessionId, session } = await createAndWait({
+  const { session, sessionId } = await createAndWait({
     planType: "sales_discovery",
     title: "Gemini synthesis live verify",
     objective: "Verify the engine detects cross-provider conflicts and persists Gemini synthesis.",
@@ -247,103 +461,9 @@ try {
     companyName: "Snowflake Inc.",
   });
   conflictSessionId = sessionId;
+  proof.conflict = await verifyConflictSession(session);
 
-  const contradictions = session.contradictions || [];
-  console.log(`  Contradictions detected: ${contradictions.length}`);
-  console.log("  Contradictions:", JSON.stringify(contradictions, null, 2));
-
-  const c1 = await pg();
-
-  // 3a. provider_call_log gemini-synthesis row with real token cost
-  const callLog = await c1.query(
-    `SELECT provider_name, call_type, credit_cost, investigation_id, created_at
-     FROM provider_call_log
-     WHERE org_id = $1 AND provider_name = 'gemini-synthesis' AND investigation_id = $2
-     ORDER BY created_at DESC`,
-    [ORG, sessionId],
-  );
-  console.log("\n  provider_call_log gemini-synthesis rows:", JSON.stringify(callLog.rows, null, 2));
-  if (callLog.rows.length === 0) {
-    console.error("  FAIL: no gemini-synthesis row in provider_call_log for session #1");
-    exitCode = 1;
-  } else {
-    const cost = callLog.rows[0].credit_cost;
-    if (!cost || cost <= 0) {
-      console.error("  FAIL: gemini-synthesis credit_cost not a positive token count:", cost);
-      exitCode = 1;
-    } else {
-      console.log(`  OK: gemini-synthesis call logged with credit_cost=${cost} (token count)`);
-    }
-  }
-
-  // 3b. evidence row with providerName gemini-synthesis and real rawResponse
-  const synthEvidence = await c1.query(
-    `SELECT e.id, e.provider_name, e.source_name, e.content, e.raw_response, e.reliability_score,
-            e.fetched_at, kf.id AS fact_id, kf.review_state, kf."value"
-     FROM evidence e
-     LEFT JOIN fact_evidence fe ON fe.evidence_id = e.id
-     LEFT JOIN knowledge_facts kf ON kf.id = fe.fact_id
-     WHERE e.org_id = $1 AND e.provider_name = 'gemini-synthesis' AND e.investigation_id = $2
-     ORDER BY e.created_at DESC LIMIT 1`,
-    [ORG, sessionId],
-  );
-  console.log("\n  gemini-synthesis evidence row:", JSON.stringify(synthEvidence.rows, null, 2));
-  if (synthEvidence.rows.length === 0) {
-    console.error("  FAIL: no gemini-synthesis evidence row");
-    exitCode = 1;
-  } else {
-    const ev = synthEvidence.rows[0];
-    const raw = ev.raw_response;
-    const textLen = raw && typeof raw === "object" && raw.candidates?.[0]?.content?.parts?.[0]?.text
-      ? raw.candidates[0].content.parts[0].text.length
-      : (raw && typeof raw === "string" ? raw.length : 0);
-    console.log(`  raw_response is object: ${typeof raw === "object" && raw !== null}`);
-    console.log(`  Gemini answer text length in raw_response: ${textLen}`);
-    if (!raw || textLen === 0) {
-      console.error("  FAIL: raw_response is empty/stub, not a real Gemini response");
-      exitCode = 1;
-    } else {
-      console.log(`  OK: raw_response contains real Gemini output (${textLen} chars)`);
-    }
-    // fetch exact text for the report
-    const geminiText = raw?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    console.log("\n  --- Gemini synthesis output (first 600 chars) ---");
-    console.log("  " + geminiText.slice(0, 600).replace(/\n/g, "\n  "));
-    console.log("  ---------------------------------------------");
-  }
-
-  // 3c. fact_evidence links: synthesis fact -> BOTH synthesis evidence AND source evidence
-  const links = await c1.query(
-    `SELECT fe.fact_id, fe.evidence_id, e.provider_name
-     FROM fact_evidence fe
-     JOIN evidence e ON e.id = fe.evidence_id
-     WHERE fe.fact_id IN (
-       SELECT fe2.fact_id FROM fact_evidence fe2
-       JOIN evidence e2 ON e2.id = fe2.evidence_id
-       WHERE e2.provider_name = 'gemini-synthesis' AND e2.org_id = $1 AND e2.investigation_id = $2
-     )
-     ORDER BY e.provider_name`,
-    [ORG, sessionId],
-  );
-  console.log("\n  fact_evidence links for the synthesis fact:");
-  console.log("  " + JSON.stringify(links.rows, null, 2));
-  const providers = new Set(links.rows.map((r) => r.provider_name));
-  const synthId = links.rows.find((r) => r.provider_name === "gemini-synthesis");
-  const sources = links.rows.filter((r) => r.provider_name && r.provider_name !== "gemini-synthesis");
-  if (!synthId) {
-    console.error("  FAIL: synthesis evidence not linked via fact_evidence");
-    exitCode = 1;
-  } else {
-    console.log("  OK: synthesis evidence linked to fact", synthId.fact_id);
-    if (sources.length === 0) {
-      console.error("  FAIL: synthesis fact NOT linked to any source evidence rows");
-      exitCode = 1;
-    } else {
-      console.log(`  OK: synthesis fact linked to ${sources.length} source evidence row(s): ${sources.map((s) => `${s.provider_name}(${s.evidence_id.slice(0,8)})`).join(", ")}`);
-    }
-  }
-
-  // ─── STEP 4: second, clean session with full coverage, no conflicts ───────
+  // ─── STEP 4: second, clean session with no conflicts, confirm selectivity ──
   console.log("\n=== STEP 4: run session #2 (clean, no conflict) and confirm selectivity ===");
   const clean = await createAndWait({
     planType: "sales_discovery",
@@ -353,46 +473,30 @@ try {
     companyName: "Databricks",
   });
   cleanSessionId = clean.sessionId;
-  const cleanContradictions = clean.session.contradictions || [];
-  console.log(`  Session #2 contradictions: ${cleanContradictions.length}`);
-  if (cleanContradictions.length > 0) {
-    console.error("  WARN: clean session unexpectedly had contradictions; selectivity check is inconclusive");
-  }
-
-  const c2 = await pg();
-  const cleanLog = await c2.query(
-    `SELECT provider_name, call_type, credit_cost, investigation_id
-     FROM provider_call_log
-     WHERE org_id = $1 AND investigation_id = $2 AND provider_name = 'gemini-synthesis'`,
-    [ORG, clean.sessionId],
-  );
-  if (cleanLog.rows.length > 0) {
-    console.error("  FAIL: gemini-synthesis row found for clean session (should be none)");
-    exitCode = 1;
-  } else {
-    console.log("  OK: NO gemini-synthesis provider_call_log row for clean session — selectivity confirmed");
-  }
-  const cleanSynthEvidence = await c2.query(
-    `SELECT id FROM evidence WHERE org_id = $1 AND provider_name = 'gemini-synthesis' AND investigation_id = $2`,
-    [ORG, clean.sessionId],
-  );
-  if (cleanSynthEvidence.rows.length > 0) {
-    console.error("  FAIL: gemini-synthesis evidence found for clean session");
-    exitCode = 1;
-  } else {
-    console.log("  OK: NO gemini-synthesis evidence row for clean session");
-  }
-  console.log(`\n  Session #2 final contradictions: ${cleanContradictions.length}`);
+  proof.clean = await verifyCleanSession(clean.session);
 
 } catch (err) {
-  console.error("\nUNEXPECTED ERROR:", err);
+  if (err instanceof ProofFailure) {
+    console.error("\n  Proof assertion failed — partial proof will still be saved before cleanup.");
+  } else {
+    console.error("\nUNEXPECTED ERROR:", err);
+  }
   exitCode = 1;
 } finally {
+  // STRICT ORDERING: persist every gathered proof query BEFORE any cleanup step.
+  // cleanup() must stay the last DB-touching action in this script.
+  try {
+    await saveProof(proof);
+  } catch (err) {
+    console.error("  Failed to save verify-proof.json:", err.message);
+    exitCode = 1;
+  }
+
   console.log("\n=== cleanup ===");
   await cleanup();
+
   console.log("\n=== server log: full (trimmed per session markers) ===");
   try {
-    const fs = await import("node:fs");
     fs.writeFileSync(path.join(__dirname, "server.log.txt"), serverLog);
     console.log("  full server log written to artifacts/api-server/server.log.txt");
   } catch {}
