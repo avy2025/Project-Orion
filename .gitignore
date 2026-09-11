@@ -54,6 +54,11 @@ artifacts/api-server/*.err.log
 artifacts/figma-design/*.out.log
 artifacts/figma-design/*.err.log
 
+# Research verification harness — per-run proof output (real API responses,
+# token counts, timestamps). Source of the harness itself is kept; the
+# generated proof artifact is recreated every run and must not accumulate.
+artifacts/api-server/verify-proof.json
+
 # Environment variables — never commit real secrets. The tracked template
 # (.env.example) is explicitly NOT ignored so it can be committed.
 .env
