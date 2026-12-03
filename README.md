@@ -45,7 +45,7 @@ scripts/                  Workspace utility scripts
 
 - **Node.js** ≥ 22
 - **pnpm** 11.20.0 (`corepack enable` if not already available)
-- **PostgreSQL** running locally (e.g. `brew services start postgresql` / PostgreSQL Windows service)
+- **PostgreSQL** running locally
 
 ## Getting Started
 
@@ -55,71 +55,57 @@ scripts/                  Workspace utility scripts
 pnpm install
 ```
 
-### 2. Configure the database
+### 2. Configure PostgreSQL on macOS
 
-Project Orion expects a PostgreSQL connection string in `DATABASE_URL` and an `orion` database. Example (PowerShell):
-
-```powershell
-$env:DATABASE_URL = "postgres://postgres:your-password@127.0.0.1:5432/orion"
-```
-
-Create the database if it doesn't exist:
+Install and start PostgreSQL with Homebrew, then create the local database:
 
 ```bash
+brew install postgresql@16
+brew services start postgresql@16
 createdb orion
 ```
 
-Push the schema and seed realistic data:
+Homebrew PostgreSQL uses your macOS account as the default database role. Set the connection string and push the schema:
 
 ```bash
+export DATABASE_URL="postgresql://$(id -un)@127.0.0.1:5432/orion"
 pnpm --filter @workspace/db run push
-npx tsx lib/db/src/seed.ts
+pnpm --filter @workspace/figma-design exec tsx ../../lib/db/src/seed.ts
 ```
+
+If you already have PostgreSQL installed, skip the Homebrew commands. Copy `.env.example` to `.env` to configure the API server's local environment.
 
 ### 3. Run the API server (port 5000)
 
-The api-server requires `DATABASE_URL`, `PORT`, and `NODE_ENV`. `NODE_ENV=development` enables dev-bypass headers so the UI can call protected routes without a real login token.
+The API server requires `DATABASE_URL`, `PORT`, and `NODE_ENV`. `NODE_ENV=development` enables dev-bypass headers so the UI can call protected routes without a real login token.
 
-```powershell
-$env:PORT = "5000"
-$env:NODE_ENV = "development"
-$env:DATABASE_URL = "postgres://postgres:your-password@127.0.0.1:5432/orion"
-
+```bash
+export DATABASE_URL="postgresql://$(id -un)@127.0.0.1:5432/orion"
+export PORT=5000
+export NODE_ENV=development
 pnpm --filter @workspace/api-server run build
 pnpm --filter @workspace/api-server run start
 ```
-
-> The `dev` script in `artifacts/api-server/package.json` uses POSIX `export`, so on Windows set the env vars in PowerShell first (as above) and run `build` + `start` directly.
 
 ### 4. Run the frontend (port 5173)
 
 In a second terminal:
 
-```powershell
+```bash
 pnpm --filter @workspace/figma-design run dev
 ```
 
 Open **http://localhost:5173/intelligence** — the vite dev proxy forwards `/api` to `http://localhost:5000` and injects `x-dev-user-id: admin-user-id`, `x-dev-org-id: acme-org-id`, `x-dev-role: admin` headers in development (see `artifacts/figma-design/vite.config.ts`).
 
-### 5. One-command local dev (optional, Windows)
+### 5. One-command local development (macOS)
 
-Run the API server and the frontend together from a single command. A launcher builds the API server and opens **two terminal windows** — one for the API (port 5000) and one for Vite (port 5173) — and prints the URLs.
+After installing dependencies and setting up the database, run both servers in one terminal:
 
-```powershell
-.\dev.ps1            # or double-click dev.cmd
-.\dev.ps1 -KillExisting   # auto-kill stale processes already on ports 5000/5173
+```bash
+./dev.sh
 ```
 
-Implementation:
-
-| File | Purpose |
-|---|---|
-| `dev.ps1` | Launcher: port guard, API build, spawns the two terminals |
-| `dev.cmd` | Double-clickable wrapper around `dev.ps1` |
-| `scripts/dev/api-server.development.ps1` | Builds & starts the API server (`PORT=5000`, `NODE_ENV=development`) |
-| `scripts/dev/frontend.development.ps1` | Starts the Vite dev server (port 5173) |
-
-The scripts reuse an existing `DATABASE_URL` from the environment and otherwise default to `postgres://postgres@127.0.0.1:5432/orion`. Runtime server logs are written to `artifacts/*/*.{out,err}.log` and ignored by git.
+The launcher binds both servers to `127.0.0.1`, reuses an existing `DATABASE_URL` if set, and otherwise connects to the `orion` database under your macOS account. Stop both servers with **Ctrl-C**. Open **http://localhost:5173/intelligence**.
 
 ## Local Request Flow
 
