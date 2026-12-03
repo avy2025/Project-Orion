@@ -3,7 +3,7 @@
  *
  * Spawns the built API server (dist/index.mjs) on an ephemeral port against
  * the local PostgreSQL instance and exercises the SRS business rules over
- * HTTP using the development auth bypass headers.
+ * HTTP using signed test JWTs.
  *
  * Rules covered here:
  *   - BR-SW-03  every fact must be traceable to ≥1 Evidence object
@@ -13,12 +13,13 @@
  *   - BR-SW-02  AI-generated outreach cannot be sent without approval
  *
  * Run:  node --test test/business-rules.test.mjs   (requires the API built and
- *       DATABASE_URL reachable; NODE_ENV=development for the auth bypass).
+ *       DATABASE_URL reachable).
  */
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -37,12 +38,11 @@ const DATABASE_URL =
 const ORG = "acme-org-id";
 const OWNER = "admin-user-id";
 const VIEWER = "viewer-user-id";
+const TEST_JWT_SECRET = "orion-test-secret";
 
 const H = {
   "content-type": "application/json",
-  "x-dev-user-id": OWNER,
-  "x-dev-org-id": ORG,
-  "x-dev-role": "owner",
+  authorization: `Bearer ${issueToken()}`,
 };
 
 let server;
@@ -59,6 +59,31 @@ function api(method, url, body, headers) {
     headers: { ...H, ...(headers || {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+function issueToken({
+  id = OWNER,
+  orgId = ORG,
+  role = "owner",
+  exp = Math.floor(Date.now() / 1000) + 3600,
+  includeExpiry = true,
+} = {}) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const header = encode({ alg: "HS256", typ: "JWT" });
+  const claims = {
+    sub: id,
+    org_id: orgId,
+    email: `${id}@example.test`,
+    name: id,
+    role,
+    iat: Math.floor(Date.now() / 1000),
+  };
+  if (includeExpiry) claims.exp = exp;
+  const payload = encode(claims);
+  const signature = createHmac("sha256", TEST_JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest("base64url");
+  return `${header}.${payload}.${signature}`;
 }
 
 async function json(res) {
@@ -99,9 +124,10 @@ before(async () => {
     env: {
       ...process.env,
       NODE_ENV: "development",
+      DEV_AUTH_BYPASS: "false",
       PORT,
       DATABASE_URL,
-      JWT_SECRET: "orion-test-secret",
+      JWT_SECRET: TEST_JWT_SECRET,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -112,6 +138,86 @@ before(async () => {
   } catch (err) {
     throw new Error(`Server failed to start.\n${serverLog}\n${err.message}`);
   }
+});
+
+test("AUTH: development headers are rejected unless the bypass is enabled", async () => {
+  const res = await json(
+    await fetch(`${BASE}/api/companies`, {
+      headers: {
+        "x-dev-user-id": OWNER,
+        "x-dev-org-id": ORG,
+        "x-dev-role": "owner",
+      },
+    }),
+  );
+  assert.equal(res.status, 401);
+  assert.equal(res.data.error.code, "UNAUTHENTICATED");
+});
+
+test("AUTH: a correctly signed HS256 token is accepted", async () => {
+  const res = await json(
+    await fetch(`${BASE}/api/companies`, {
+      headers: { authorization: H.authorization },
+    }),
+  );
+  assert.equal(res.status, 200);
+});
+
+test("AUTH: invalid signatures, unsupported algorithms, and invalid expiry are rejected", async () => {
+  const valid = issueToken();
+  const [header, payload, signature] = valid.split(".");
+  const forgedPayload = Buffer.from(
+    JSON.stringify({
+      sub: OWNER,
+      org_id: ORG,
+      email: `${OWNER}@example.test`,
+      role: "owner",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    }),
+  ).toString("base64url");
+  const noExpiry = issueToken({ includeExpiry: false });
+  const expired = issueToken({ exp: Math.floor(Date.now() / 1000) - 1 });
+  const unsignedHeader = Buffer.from(
+    JSON.stringify({ alg: "none", typ: "JWT" }),
+  ).toString("base64url");
+  const tokens = [
+    `${header}.${forgedPayload}.${signature}`,
+    `${header}.${payload}.invalid`,
+    noExpiry,
+    expired,
+    `${unsignedHeader}.${payload}.${signature}`,
+  ];
+
+  for (const token of tokens) {
+    const res = await json(
+      await fetch(`${BASE}/api/companies`, {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    assert.equal(res.status, 401);
+    assert.equal(res.data.error.code, "UNAUTHENTICATED");
+  }
+});
+
+test("AUTH: production startup fails without a strong configured JWT secret", () => {
+  const result = spawnSync(process.execPath, ["dist/index.mjs"], {
+    cwd: path.resolve(__dirname, ".."),
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      DEV_AUTH_BYPASS: "true",
+      JWT_SECRET: "",
+      PORT: String(Number(PORT) + 1),
+      DATABASE_URL,
+    },
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(
+    `${result.stdout}\n${result.stderr}`,
+    /JWT_SECRET must be configured with at least 32 bytes/,
+  );
 });
 
 after(async () => {
@@ -295,8 +401,7 @@ test("BR-SW-16: a viewer cannot create knowledge facts (403)", async () => {
         ],
       },
       {
-        "x-dev-user-id": VIEWER,
-        "x-dev-role": "viewer",
+        authorization: `Bearer ${issueToken({ id: VIEWER, role: "viewer" })}`,
       },
     ),
   );
@@ -385,7 +490,7 @@ test("BR-SW-02 + BR-SW-16: a viewer cannot send outreach (403)", async () => {
       "POST",
       `/api/campaigns/${campaign.id}/messages/${draft.id}/send`,
       undefined,
-      { "x-dev-user-id": VIEWER, "x-dev-role": "viewer" },
+      { authorization: `Bearer ${issueToken({ id: VIEWER, role: "viewer" })}` },
     ),
   );
   assert.equal(res.status, 403);

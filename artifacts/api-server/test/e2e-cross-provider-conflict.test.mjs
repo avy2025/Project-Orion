@@ -101,6 +101,7 @@ before(async () => {
     env: {
       ...process.env,
       NODE_ENV: "development",
+      DEV_AUTH_BYPASS: "true",
       PORT,
       DATABASE_URL,
       JWT_SECRET: "orion-test-secret",
