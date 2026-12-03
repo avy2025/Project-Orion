@@ -77,15 +77,18 @@ If you already have PostgreSQL installed, skip the Homebrew commands. Copy `.env
 
 ### 3. Run the API server (port 5000)
 
-The API server requires `DATABASE_URL`, `PORT`, and `NODE_ENV`. `NODE_ENV=development` enables dev-bypass headers so the UI can call protected routes without a real login token.
+The API server requires `DATABASE_URL`, `PORT`, and `NODE_ENV`. For local development only, explicitly enable the development-header bypass:
 
 ```bash
 export DATABASE_URL="postgresql://$(id -un)@127.0.0.1:5432/orion"
 export PORT=5000
 export NODE_ENV=development
+export DEV_AUTH_BYPASS=true
 pnpm --filter @workspace/api-server run build
 pnpm --filter @workspace/api-server run start
 ```
+
+The development-header bypass is disabled unless `DEV_AUTH_BYPASS=true` and `NODE_ENV=development`. Production requires a `JWT_SECRET` of at least 32 bytes.
 
 ### 4. Run the frontend (port 5173)
 
@@ -126,7 +129,7 @@ sequenceDiagram
 
     U->>FE: Open company Digital Twin
     FE->>V: GET /api/companies/:id/profile
-    V->>V: Inject X-Dev-* headers (NODE_ENV=development)
+    V->>V: Inject X-Dev-* headers (explicit local bypass enabled)
     V->>API: Forward GET /api/companies/:id/profile
     API->>M: authenticate (Bearer JWT or X-Dev-*)
     M-->>API: req.user { id, orgId, role }

@@ -20,8 +20,8 @@ pnpm --filter @workspace/figma-design run dev
 
 > **Schema convention (IMPORTANT):** This project uses **`drizzle-kit push`** as its *only* schema-application mechanism. There are **no versioned migration files** — no `drizzle/` (or `meta/_journal.json`) migrations directory exists, the config (`lib/db/drizzle.config.ts`) has no `out` folder, and `lib/db/package.json` exposes only `push`/`push-force`, not `generate`/`migrate`. This is the documented, established workflow (see step 1 above; every historical schema change, e.g. the `evidence` provenance columns, was applied via `push` with zero committed migration SQL). A fresh clone provisions its schema by running `pnpm --filter @workspace/db run push` (against an empty `DATABASE_URL`) before seeding. **When adding or changing a table/column, edit the Drizzle schema under `lib/db/src/schema/` and apply with `pnpm --filter @workspace/db run push` — do NOT generate or expect a migration file.**
 
-- Required env: `DATABASE_URL` (PostgreSQL connection string), `JWT_SECRET` (optional in dev), `NODE_ENV=development`.
-- The Vite dev proxy forwards `/api/*` to `localhost:5000` and injects `x-dev-user-id` / `x-dev-org-id` / `x-dev-role` so the UI can call protected routes without a token (dev only — never shipped). The seeded dev identity is user `admin-user-id`, org `acme-org-id`.
+- Required env: `DATABASE_URL` (PostgreSQL connection string) and `NODE_ENV=development`. `JWT_SECRET` may be unset during local development; outside development it must be configured with at least 32 bytes.
+- The API dev script explicitly enables `DEV_AUTH_BYPASS=true`. The Vite dev proxy forwards `/api/*` to `localhost:5000` and injects `x-dev-user-id` / `x-dev-org-id` / `x-dev-role`; those headers are accepted only when both `NODE_ENV=development` and `DEV_AUTH_BYPASS=true`. The seeded dev identity is user `admin-user-id`, org `acme-org-id`.
 - Alternative run: `pnpm --filter @workspace/api-server run start` after `run build`, or serve the built frontend from `artifacts/figma-design/dist/public`.
 
 ## Local development secrets

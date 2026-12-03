@@ -9,6 +9,7 @@ if [[ -z "${DATABASE_URL:-}" && ! -f "$ROOT_DIR/.env" ]]; then
 fi
 export PORT="${PORT:-5000}"
 export NODE_ENV=development
+export DEV_AUTH_BYPASS=true
 export HOST=127.0.0.1
 export VITE_HOST=127.0.0.1
 
