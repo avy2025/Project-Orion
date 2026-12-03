@@ -2,7 +2,7 @@
  * Authentication Middleware (SRS §14.1, FR-SEC-01)
  *
  * Phase 2 implementation: JWT Bearer token authentication.
- * In development mode, supports a dev-bypass header for testing.
+ * In development mode, supports a dev-bypass header when explicitly enabled.
  *
  * This middleware:
  * 1. Extracts the Bearer token from the Authorization header
@@ -38,24 +38,94 @@ declare global {
 
 // ─── JWT Utilities (simplified for Phase 2 — no external IdP yet) ───────────
 
-const JWT_SECRET = process.env.JWT_SECRET || "orion-dev-secret-change-me";
-const isDev = process.env.NODE_ENV !== "production";
+const isDevelopment = process.env.NODE_ENV === "development";
+const configuredJwtSecret = process.env.JWT_SECRET;
+
+if (
+  !isDevelopment &&
+  (!configuredJwtSecret || Buffer.byteLength(configuredJwtSecret) < 32)
+) {
+  throw new Error(
+    "JWT_SECRET must be configured with at least 32 bytes outside development.",
+  );
+}
+
+const JWT_SECRET = configuredJwtSecret || "orion-dev-secret-change-me";
+
+function isDevAuthBypassEnabled(): boolean {
+  return (
+    process.env.NODE_ENV === "development" &&
+    process.env.DEV_AUTH_BYPASS === "true"
+  );
+}
 
 /**
- * Minimal base64url-based JWT for Phase 2.
- * In production, replace with a proper library (jose) and JWKS verification.
+ * Verify an HS256 JWT and validate its required identity and time claims.
  */
 function decodeToken(token: string): AuthUser | null {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
 
+    const header = JSON.parse(
+      Buffer.from(parts[0], "base64url").toString("utf-8"),
+    );
+    if (
+      !header ||
+      typeof header !== "object" ||
+      Array.isArray(header) ||
+      header.alg !== "HS256"
+    ) {
+      return null;
+    }
+
+    const expectedSignature = crypto
+      .createHmac("sha256", JWT_SECRET)
+      .update(`${parts[0]}.${parts[1]}`)
+      .digest();
+    const suppliedSignature = Buffer.from(parts[2], "base64url");
+    if (
+      suppliedSignature.length !== expectedSignature.length ||
+      !crypto.timingSafeEqual(suppliedSignature, expectedSignature)
+    ) {
+      return null;
+    }
+
     const payload = JSON.parse(
       Buffer.from(parts[1], "base64url").toString("utf-8"),
     );
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload) ||
+      typeof payload.sub !== "string" ||
+      payload.sub.length === 0 ||
+      typeof payload.org_id !== "string" ||
+      payload.org_id.length === 0 ||
+      typeof payload.email !== "string" ||
+      payload.email.length === 0 ||
+      typeof payload.exp !== "number" ||
+      !Number.isFinite(payload.exp)
+    ) {
+      return null;
+    }
 
-    // Check expiry
-    if (payload.exp && Date.now() / 1000 > payload.exp) {
+    const now = Date.now() / 1000;
+    if (now >= payload.exp) {
+      return null;
+    }
+    if (
+      payload.nbf !== undefined &&
+      (typeof payload.nbf !== "number" ||
+        !Number.isFinite(payload.nbf) ||
+        now < payload.nbf)
+    ) {
+      return null;
+    }
+    if (
+      (payload.name !== undefined && typeof payload.name !== "string") ||
+      (payload.role !== undefined && typeof payload.role !== "string")
+    ) {
       return null;
     }
 
@@ -107,15 +177,16 @@ export function createToken(user: AuthUser, expiresInSeconds = 86400): string {
  * Authentication middleware.
  *
  * Extracts and verifies a JWT from the Authorization: Bearer header.
- * In dev mode, also accepts X-Dev-User-Id + X-Dev-Org-Id headers for testing.
+ * In development, accepts X-Dev-User-Id + X-Dev-Org-Id only when the bypass
+ * is explicitly enabled.
  */
 export function authenticate(
   req: Request,
   res: Response,
   next: NextFunction,
 ): void {
-  // ── Dev bypass (never in production) ──────────────────────────────────
-  if (isDev && req.headers["x-dev-user-id"]) {
+  // ── Explicit local development bypass ─────────────────────────────────
+  if (isDevAuthBypassEnabled() && req.headers["x-dev-user-id"]) {
     req.user = {
       id: req.headers["x-dev-user-id"] as string,
       orgId: (req.headers["x-dev-org-id"] as string) || "dev-org",
@@ -173,8 +244,12 @@ export function optionalAuth(
     if (user) req.user = user;
   }
 
-  // Dev bypass
-  if (isDev && req.headers["x-dev-user-id"] && !req.user) {
+  // Explicit local development bypass
+  if (
+    isDevAuthBypassEnabled() &&
+    req.headers["x-dev-user-id"] &&
+    !req.user
+  ) {
     req.user = {
       id: req.headers["x-dev-user-id"] as string,
       orgId: (req.headers["x-dev-org-id"] as string) || "dev-org",
