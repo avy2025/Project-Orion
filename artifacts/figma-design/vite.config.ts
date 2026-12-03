@@ -42,7 +42,7 @@ export default defineConfig({
   server: {
     // Kept off 5000 (api-server occupies 5000) to avoid a port clash.
     port: 5173,
-    host: "0.0.0.0",
+    host: process.env.VITE_HOST || "0.0.0.0",
     strictPort: true,
     allowedHosts: true,
     fs: {
