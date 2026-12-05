@@ -12,6 +12,7 @@ import {
   varchar,
   boolean,
   integer,
+  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
@@ -43,6 +44,7 @@ export const users = pgTable(
     /** Failed login attempt counter for lockout policy (SRS §14.1) */
     failedLoginAttempts: integer("failed_login_attempts").default(0),
     isLocked: boolean("is_locked").default(false),
+    lockoutUntil: timestamp("lockout_until", { withTimezone: true }),
 
     /** Notification preferences (FR-NOT-02) */
     notificationPreferences: text("notification_preferences"), // JSON string

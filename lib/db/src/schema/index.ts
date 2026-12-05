@@ -49,6 +49,12 @@ export {
 } from "./users";
 export type { InsertUser, User, InsertTeam, Team } from "./users";
 
+// ─── Authentication Sessions & Organization Invitations ────────────────────
+export { authSessions } from "./auth-sessions";
+export type { AuthSession } from "./auth-sessions";
+export { organizationInvitations } from "./organization-invitations";
+export type { OrganizationInvitation } from "./organization-invitations";
+
 // ─── Companies ──────────────────────────────────────────────────────────────
 export {
   companies,
