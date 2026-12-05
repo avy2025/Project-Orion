@@ -11,7 +11,7 @@
  * write fails, per FR-SEC-03).
  */
 
-import { eq, and, desc, sql, count, inArray } from "drizzle-orm";
+import { eq, and, desc, sql, count, inArray, exists } from "drizzle-orm";
 import { db } from "@workspace/db";
 import {
   users,
@@ -306,21 +306,47 @@ export async function removeTeamMember(
   actorId: string,
 ): Promise<void> {
   const [link] = await db
-    .select()
+    .select({ teamName: teams.name })
     .from(teamMembers)
-    .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId)))
+    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+    .innerJoin(users, eq(users.id, teamMembers.userId))
+    .where(
+      and(
+        eq(teamMembers.teamId, teamId),
+        eq(teamMembers.userId, userId),
+        eq(teams.orgId, orgId),
+        eq(users.orgId, orgId),
+      ),
+    )
     .limit(1);
-  if (link) {
-    await db
-      .delete(teamMembers)
-      .where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, userId)));
-  }
+  if (!link) throw new NotFoundError("Team member", userId);
 
-  const [team] = await db
-    .select()
-    .from(teams)
-    .where(and(eq(teams.orgId, orgId), eq(teams.id, teamId)))
-    .limit(1);
+  const deleted = await db
+    .delete(teamMembers)
+    .where(
+      and(
+        eq(teamMembers.teamId, teamId),
+        eq(teamMembers.userId, userId),
+        exists(
+          db
+            .select({ id: teams.id })
+            .from(teams)
+            .where(
+              and(eq(teams.id, teamMembers.teamId), eq(teams.orgId, orgId)),
+            ),
+        ),
+        exists(
+          db
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              and(eq(users.id, teamMembers.userId), eq(users.orgId, orgId)),
+            ),
+        ),
+      ),
+    )
+    .returning({ id: teamMembers.id });
+  if (deleted.length === 0) throw new NotFoundError("Team member", userId);
 
   await writeCriticalAudit({
     orgId,
@@ -328,7 +354,7 @@ export async function removeTeamMember(
     action: "update",
     resourceType: "team",
     resourceId: teamId,
-    summary: `Removed user ${userId} from team ${team?.name ?? teamId}`,
+    summary: `Removed user ${userId} from team ${link.teamName}`,
     critical: true,
   });
 }
