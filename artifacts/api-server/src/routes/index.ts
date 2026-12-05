@@ -15,12 +15,16 @@ import notificationsRouter from "./notifications";
 import integrationsRouter from "./integrations";
 import documentsRouter from "./documents";
 import adminRouter from "./admin";
+import authRouter from "./auth";
 import { authenticate } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
 // Public health check route
 router.use(healthRouter);
+
+// Auth endpoints choose their own public/session-auth requirements.
+router.use(authRouter);
 
 // Authenticated API routes
 router.use(authenticate);
