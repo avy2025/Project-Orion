@@ -9,6 +9,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Organization registration, login, sessions, and invitations
   - name: companies
     description: Living Company Profile ("Digital Twin") operations (FR-CI-01)
   - name: contacts
@@ -44,6 +46,147 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: registerOrganizationOwner
+      tags: [auth]
+      summary: Create an organization and its first owner
+      description: Requires a same-origin Origin header. The role and organization ID are assigned by the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationRegistrationRequest"
+      responses:
+        "201":
+          description: Organization owner created; refresh cookie set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthCredentialsResponse"
+        "400":
+          description: Invalid registration input
+        "409":
+          description: Organization or account details already in use
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Authenticate within an organization
+      description: Requires a same-origin Origin header. Authentication failures use one generic response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated; refresh cookie set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthCredentialsResponse"
+        "401":
+          description: Invalid organization, email, password, or locked account
+        "429":
+          description: Too many login attempts
+
+  /auth/refresh:
+    post:
+      operationId: refreshAuthSession
+      tags: [auth]
+      summary: Rotate the refresh token and issue a new access token
+      description: Requires a same-origin Origin header and the HttpOnly refresh cookie.
+      security:
+        - refreshCookie: []
+      responses:
+        "200":
+          description: Session refreshed; rotated refresh cookie set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthCredentialsResponse"
+        "401":
+          description: Refresh token invalid, expired, or reused
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Revoke the refresh-token family and clear the refresh cookie
+      description: Requires a same-origin Origin header.
+      security:
+        - refreshCookie: []
+      responses:
+        "204":
+          description: Session revoked
+
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      summary: Get the authenticated user and current organization
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserResponse"
+        "401":
+          description: Authentication required
+
+  /auth/invitations:
+    post:
+      operationId: createOrganizationInvitation
+      tags: [auth]
+      summary: Invite a viewer to the authenticated organization
+      description: Requires a same-origin Origin header and users:manage permission. The single-use invitation token is returned to the authorized inviter.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationRequest"
+      responses:
+        "201":
+          description: Invitation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationResponse"
+        "403":
+          description: Insufficient permissions
+
+  /auth/invitations/accept:
+    post:
+      operationId: acceptOrganizationInvitation
+      tags: [auth]
+      summary: Accept an invitation and create a viewer account
+      description: Requires a same-origin Origin header. The account is created in the invitation's organization.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationAcceptanceRequest"
+      responses:
+        "201":
+          description: Invitation accepted; refresh cookie set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthCredentialsResponse"
+        "400":
+          description: Invitation invalid, expired, revoked, or already used
 
   /companies:
     get:
@@ -1945,6 +2088,16 @@ paths:
           description: Requires org:manage
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: orion_refresh
+
   schemas:
     HealthStatus:
       type: object
@@ -1953,6 +2106,126 @@ components:
           type: string
       required:
         - status
+
+    OrganizationRegistrationRequest:
+      type: object
+      properties:
+        organizationName:
+          type: string
+          minLength: 1
+          maxLength: 240
+        organizationSlug:
+          type: string
+          minLength: 2
+          maxLength: 128
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+      required: [organizationName, organizationSlug, email, displayName, password]
+
+    LoginRequest:
+      type: object
+      properties:
+        organizationSlug:
+          type: string
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+      required: [organizationSlug, email, password]
+
+    InvitationRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required: [email]
+
+    InvitationAcceptanceRequest:
+      type: object
+      properties:
+        token:
+          type: string
+        displayName:
+          type: string
+        password:
+          type: string
+          minLength: 12
+          maxLength: 1024
+      required: [token, displayName, password]
+
+    AuthenticatedUser:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        role:
+          type: string
+      required: [id, orgId, email, displayName, role]
+
+    AuthCredentialsResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            user:
+              $ref: "#/components/schemas/AuthenticatedUser"
+            accessToken:
+              type: string
+            expiresIn:
+              type: integer
+            refreshExpiresAt:
+              type: string
+              format: date-time
+          required: [user, accessToken, expiresIn, refreshExpiresAt]
+      required: [data]
+
+    CurrentUserResponse:
+      type: object
+      properties:
+        data:
+          $ref: "#/components/schemas/AuthenticatedUser"
+      required: [data]
+
+    InvitationResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            email:
+              type: string
+              format: email
+            token:
+              type: string
+            expiresAt:
+              type: string
+              format: date-time
+            role:
+              type: string
+              enum: [viewer]
+          required: [id, email, token, expiresAt, role]
+      required: [data]
 
     Pagination:
       type: object
