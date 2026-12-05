@@ -8,6 +8,8 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "test": "node --test test/business-rules.test.mjs",
+    "test:admin-team-members": "pnpm run build && node --test test/admin-team-members.test.mjs",
+    "test:auth-unit": "NODE_ENV=test JWT_SECRET=project-orion-auth-unit-test-secret-00000000 pnpm --filter @workspace/figma-design exec tsx --test ../api-server/test/auth-unit.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
